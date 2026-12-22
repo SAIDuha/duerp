@@ -1,0 +1,127 @@
+# Outil DUERP — NETEXIAL
+
+DUERP client → questions à poser → normes EPI indispensables.
+
+## Lancer
+
+```
+pip install -r requirements.txt
+python app.py
+```
+
+Puis ouvrir http://localhost:5000
+
+## Deux cas
+
+- **Le client a un DUERP** : on importe le PDF, l'outil propose les questions (étapes 1 à 4 ci-dessous).
+- **Pas de DUERP** : on remplit dans l'outil la grille de la page 2 de l'« Étude des besoins client –
+  Process EPI » (une ligne par fonction, intensité + / +++, risque prépondérant, annexe soudure).
+  La grille est convertie en réponses A..AA (`grille_vers_reponses()` dans `formulaire.py`),
+  puis les normes sont calculées par les mêmes règles que l'Excel V4_1.
+
+Dans les deux cas, l'étape 3 donne les normes, la collection préconisée et le **PDF
+« Étude des besoins client – Process EPI » rempli** (`modeles/Etude_besoins_client_EPI.pdf`) :
+coordonnées, besoins, DUERP présenté oui/non, grille des risques (risque prépondérant entouré),
+section 2 collections, section 4 EPI préconisés, annexe soudure. Les champs restent modifiables.
+
+## Fonctionnement (cas avec DUERP)
+
+1. **Lecture du DUERP** : l'outil lit le tableau du PDF, sans IA (unité de travail + risque, ligne par ligne).
+   Si le DUERP n'est pas un tableau, Gemini le découpe en lignes. Chaque ligne doit être copiée
+   mot pour mot du PDF, sinon elle est rejetée.
+   Les lignes d'une unité « Toute unité » (ou équivalent : « tout le personnel », « tous services »…)
+   ne forment pas une population : elles sont ajoutées à chaque population, avec la mention
+   « commun à toutes les unités ».
+2. **Questions** : une question n'est proposée que si une ligne du DUERP de cette population
+   contient un mot-clé déclencheur (`declencheurs.py`). La ligne et le mot-clé sont affichés.
+   Même DUERP = mêmes questions, sur tous les postes.
+3. **Réponses** : c'est le client qui répond (Oui / Non / ?). Les questions de détail
+   (B, D, I à L, V à Y, AA) s'affichent quand la question principale est à « Oui ».
+4. **Normes** : `compute_norms()` dans `questions.py` reproduit à l'identique l'outil Excel
+   « OUTIL_COMMERCIAL_V4_1.xlsm » (onglet QUESTIONNAIRE, colonnes cachées N à U, lignes 5 à 22,
+   macro `Verification_Norme`) : pour chaque famille de normes, le niveau MINIMUM exigé, et les
+   niveaux supérieurs qui conviennent aussi. Vérifié sur 89 jeux de réponses recalculés dans l'Excel.
+   Les cas que l'Excel ne traite pas (meulage, ATEX, ESD, arc 4–7 kA, ATPV, classification
+   ABCDEF, produits hors liste) donnent une alerte, jamais une norme ajoutée d'office.
+   Une question sans réponse compte comme « Non », avec une alerte.
+
+## Ajuster les règles
+
+- **Quelles lignes déclenchent quelle question** → `declencheurs.py`
+  (mots-clés « si » et exclusions « sauf », écrits sans accents).
+- **Quelles normes pour quelles réponses** → `_decisions()` dans `questions.py`
+  (une ligne par formule de l'Excel, avec la cellule d'origine en commentaire).
+
+- **Quelles normes chaque collection couvre** → `collections_epi.py`
+  (repris du tableau « Tableau_Recapitulatif_Normes_EPI_v2.xlsx » de Karine Marcouyau).
+  La collection retenue est celle qui couvre toutes les normes exigées avec le moins de familles en plus
+  (sinon 2 ou 3 collections portées ensemble).
+- **Correspondance grille du formulaire → questions** → `grille_vers_reponses()` dans `formulaire.py`
+  (ex. projection de fer « + » = petites projections E1, « +++ » = grosses projections E2).
+
+## Comptes et dossiers enregistrés
+
+- **Deux pages de connexion** :
+  - `/login` : les **commerciaux** (page d'accueil de l'outil) ;
+  - `/saidargospro` : les **administrateurs** (adresse modifiable avec `ADMIN_LOGIN_PATH`).
+    Aucun lien n'y mène depuis la page des commerciaux. Un admin qui se connecte sur `/login`
+    (ou un commercial sur l'adresse admin) reçoit simplement « e-mail ou mot de passe incorrect ».
+- **Première installation** : tant qu'aucun compte n'existe, `/login` affiche « Bientôt disponible »
+  et c'est sur l'adresse admin qu'on crée le premier administrateur (ou automatiquement avec
+  `ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+- **Comptes commerciaux** : l'administrateur les crée dans *Mon compte → Gérer les comptes*.
+  Un mot de passe temporaire s'affiche une seule fois ; le commercial choisit le sien à sa
+  première connexion. Un compte peut être désactivé, réactivé, passé admin, ou son mot de
+  passe réinitialisé.
+- **Espace par commercial** : chacun ne voit que **ses** dossiers. Un administrateur peut cocher
+  « Voir les dossiers de tous les commerciaux ».
+- **Sauvegarde automatique** : un dossier est créé dès qu'il contient quelque chose (DUERP
+  analysé ou premier métier saisi), puis enregistré à chaque modification (indicateur
+  « Enregistré à hh:mm » en haut). On peut l'ouvrir, le dupliquer ou le supprimer depuis
+  *Mes dossiers*. La date du dernier PDF généré est affichée.
+- **Stockage** : un fichier SQLite `data/outil_epi.db` (+ `data/secret.key` pour les sessions).
+  **Sauvegarder le dossier `data/`** suffit à sauvegarder tous les comptes et dossiers.
+  Un dossier « supprimé » reste en base (récupérable).
+
+Variables d'environnement utiles (facultatives) :
+
+| Variable | Rôle |
+|---|---|
+| `OUTIL_EPI_DB` | chemin de la base (par défaut `data/outil_epi.db`) |
+| `SECRET_KEY` | clé de session (sinon générée dans `data/secret.key`) |
+| `SESSION_COOKIE_SECURE=1` | à mettre quand l'outil est servi en HTTPS |
+| `GEMINI_API_KEY` | clé Gemini côté serveur (DUERP non tabulaires) |
+
+Tests des règles : `python tests/test_regles.py`.
+
+## Interface (v16, même famille que ZÉNITH / IDEA)
+
+- Page de connexion publique (titre, carte de connexion, visuel animé).
+- Application avec **sidebar NETEXIAL** : *Tableau de bord*, *Nouveau dossier*, *Mes dossiers*,
+  et *Utilisateurs* pour les administrateurs ; thème sombre et compte en bas de la sidebar.
+- **Tableau de bord** : dossiers du mois, 7 derniers jours, part des dossiers avec PDF, avec / sans DUERP,
+  derniers dossiers, collection la plus préconisée, norme la plus exigée (admin : « Toute l'équipe »).
+- L'adresse suit l'écran (`#tableau`, `#dossiers`, `#nouveau`, `#dossier-12`) : actualiser la page
+  ou utiliser « précédent » ramène au même endroit.
+
+## Déploiement sur Render
+
+1. Mettre le dossier du projet dans un dépôt GitHub (le dossier `data/` est exclu par `.gitignore`).
+2. Sur Render : **New + → Blueprint**, choisir le dépôt. Render lit `render.yaml` :
+   service web Python, `gunicorn`, région Francfort, **disque persistant de 1 Go monté sur
+   `/var/data`** (la base SQLite y est enregistrée).
+3. Renseigner les variables demandées :
+   - `GEMINI_API_KEY` (lecture des DUERP qui ne sont pas des tableaux) ;
+   - facultatif : `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NOM` pour créer le premier admin
+     automatiquement. Sinon : ouvrir `https://<votre-app>.onrender.com/saidargospro`.
+   `SECRET_KEY` est générée par Render, `SESSION_COOKIE_SECURE=1` (HTTPS) est déjà réglé.
+4. Les commerciaux utilisent `https://<votre-app>.onrender.com/login`.
+
+⚠️ **Le disque persistant exige une instance payante (Starter).** Sur l'offre gratuite, le
+système de fichiers est effacé à chaque redéploiement / mise en veille : tous les comptes et
+dossiers seraient perdus. Pour rester en gratuit, il faudrait une base externe (PostgreSQL).
+
+Sauvegarde : Render fait des instantanés quotidiens du disque ; on peut aussi télécharger
+`/var/data/outil_epi.db` depuis l'onglet *Shell* du service.
+
+Le site est marqué « noindex » (pas de référencement Google) et `robots.txt` interdit l'exploration.

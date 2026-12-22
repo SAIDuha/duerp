@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#141B4D">
+<title>{% block title %}Outil EPI{% endblock %} — NETEXIAL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20">
+<script>try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+{% block head %}{% endblock %}
+</head>
+<body class="shell-body">
+<button class="menu-toggle" id="menuToggle" type="button" aria-label="Ouvrir le menu" aria-controls="sidebar" aria-expanded="false">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+</button>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="sidebar-logo" href="{{ url_for('index') }}#tableau">
+      <img src="{{ url_for('static', filename='logo-white.png') }}" alt="NETEXIAL">
+      <span class="sidebar-subtitle">Conseil EPI</span>
+    </a>
+    {% set actif = actif|default('') %}
+    <nav aria-label="Navigation principale">
+      <span class="sidebar-section-label">Mon espace</span>
+      <a class="nav-item {{ 'active' if actif == 'tableau' }}" data-nav="tableau" href="{{ url_for('index') }}#tableau">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Tableau de bord</span>
+      </a>
+      <a class="nav-item {{ 'active' if actif == 'nouveau' }}" data-nav="nouveau" href="{{ url_for('index') }}#nouveau">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Nouveau dossier</span>
+      </a>
+      <a class="nav-item {{ 'active' if actif == 'dossiers' }}" data-nav="dossiers" href="{{ url_for('index') }}#dossiers">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+        <span>Mes dossiers</span>
+      </a>
+      {% if g.user and g.user.role == 'admin' %}
+      <span class="sidebar-section-label">Gestion</span>
+      <a class="nav-item {{ 'active' if actif == 'comptes' }}" href="{{ url_for('admin') }}">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Utilisateurs</span>
+      </a>
+      {% endif %}
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="theme-row">
+        <span>Thème sombre</span>
+        <button class="theme-toggle" id="theme" type="button" role="switch" aria-checked="false" aria-label="Thème sombre"></button>
+      </div>
+      <details class="umenu">
+        <summary class="user-badge" aria-label="Mon compte">
+          <span class="avatar" aria-hidden="true">{{ (g.user.nom or '?')[:1]|upper }}</span>
+          <span class="user-info"><span class="user-name">{{ g.user.nom }}</span><span class="user-role">{{ 'Administrateur' if g.user.role == 'admin' else 'Commercial' }}</span></span>
+          <svg class="user-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+        </summary>
+        <div class="menu">
+          <span class="who">{{ g.user.email }}</span>
+          <a href="{{ url_for('mot_de_passe') }}">Changer de mot de passe</a>
+          <form method="post" action="{{ url_for('logout') }}" id="logoutForm"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button type="submit">Se déconnecter</button></form>
+        </div>
+      </details>
+    </div>
+  </aside>
+  <div class="sidebar-scrim" id="scrim" hidden></div>
+
+  <main class="main-content" id="main">
+    {% for m in get_flashed_messages() %}<p class="flash" role="status">{{ m }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+    <footer class="app-foot">NETEXIAL · Outil interne d'aide au conseil EPI</footer>
+  </main>
+</div>
+<script>
+(function () {
+  const $ = s => document.querySelector(s);
+  const theme = $('#theme');
+  const sync = () => theme.setAttribute('aria-checked', document.documentElement.dataset.theme === 'dark');
+  sync();
+  theme.onclick = () => {
+    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t; sync();
+    try { localStorage.setItem('theme', t); } catch (e) {}
+  };
+  const sb = $('#sidebar'), scrim = $('#scrim'), mt = $('#menuToggle');
+  const menu = open => { sb.classList.toggle('open', open); scrim.hidden = !open; mt.setAttribute('aria-expanded', open); };
+  mt.onclick = () => menu(!sb.classList.contains('open'));
+  scrim.onclick = () => menu(false);
+  sb.addEventListener('click', e => { if (e.target.closest('.nav-item')) menu(false); });
+  document.addEventListener('click', e => { const m = document.querySelector('.umenu[open]'); if (m && !m.contains(e.target)) m.removeAttribute('open'); });
+})();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#141B4D">
+<title>{% block title %}Connexion{% endblock %} — Outil EPI NETEXIAL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20">
+</head>
+<body class="public-body">
+<div class="login">
+  <img class="login-photo" src="{{ url_for('static', filename='photo-epi.jpg') }}" alt="Opérateur en tenue haute visibilité NETEXIAL dans une usine">
+  <div class="login-shade" aria-hidden="true"></div>
+  <div class="login-fade" aria-hidden="true"></div>
+  <img class="login-logo" src="{{ url_for('static', filename='logo-white.png') }}" alt="NETEXIAL">
+  <div class="login-pitch">
+    <span class="login-eyebrow">Étude des besoins client · Process EPI</span>
+    <h1>Du risque au bon EPI,<br>sans surprotection.</h1>
+    <p>Avec ou sans DUERP, l'outil calcule les normes minimum, propose la collection et remplit l'étude des besoins.</p>
+  </div>
+  <div class="login-side">
+    <div class="login-card">
+      {% block card %}{% endblock %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

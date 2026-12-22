@@ -1,0 +1,36 @@
+# Déploiement Render (Blueprint) : New + → Blueprint → choisir le dépôt.
+# Les comptes et dossiers sont dans une base SQLite posée sur un disque persistant :
+# un disque Render exige une instance payante (Starter). Sans disque, tout serait
+# effacé à chaque redéploiement ou redémarrage.
+services:
+  - type: web
+    name: outil-epi-netexial
+    runtime: python
+    plan: starter
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --preload --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /robots.txt
+    disk:
+      name: donnees
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: OUTIL_EPI_DB
+        value: /var/data/outil_epi.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+      - key: ADMIN_LOGIN_PATH          # adresse de connexion des administrateurs
+        value: saidargospro
+      - key: GEMINI_API_KEY            # à saisir dans Render (DUERP non tabulaires)
+        sync: false
+      - key: ADMIN_EMAIL               # facultatif : crée le 1er admin au démarrage
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_NOM
+        sync: false

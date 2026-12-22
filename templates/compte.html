@@ -1,0 +1,130 @@
+{% extends "_public.html" if page in ('login', 'login_admin', 'setup', 'non_configure') else "_shell.html" %}
+
+{% block title %}{% if page == 'admin' %}Utilisateurs{% elif page == 'mdp' %}Mot de passe{% elif page == 'setup' %}Installation{% elif page == 'login_admin' %}Administration{% else %}Connexion{% endif %}{% endblock %}
+
+{# ───────── connexion / installation (page publique) ───────── #}
+{% block card %}
+<form method="post" autocomplete="on" class="auth-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% if page == 'setup' %}
+    <div class="auth-head">
+      <h2 class="auth-h">Première installation</h2>
+      <p class="auth-p">Crée le compte administrateur. Il créera ensuite les comptes des commerciaux.</p>
+    </div>
+    <label class="field"><span class="field-label">Nom et prénom</span><input class="input" name="nom" required autocomplete="name"></label>
+    <label class="field"><span class="field-label">E-mail</span><input class="input" name="email" type="email" required autocomplete="email" placeholder="prenom.nom@netexial.com"></label>
+    <label class="field"><span class="field-label">Mot de passe (8 caractères minimum)</span><input class="input" name="mdp" type="password" minlength="8" required autocomplete="new-password"></label>
+    <label class="field"><span class="field-label">Confirmer le mot de passe</span><input class="input" name="mdp2" type="password" minlength="8" required autocomplete="new-password"></label>
+    <button class="btn btn-accent btn-big">Créer le compte administrateur
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></button>
+  {% elif page == 'non_configure' %}
+    <div class="auth-head">
+      <h2 class="auth-h">Bientôt disponible</h2>
+      <p class="auth-p">L'outil n'est pas encore configuré. Reviens un peu plus tard ou contacte l'administrateur.</p>
+    </div>
+  {% else %}
+    <div class="auth-head">
+      {% if page == 'login_admin' %}
+        <h2 class="auth-h">Administration</h2>
+      <p class="auth-p">Gestion des comptes commerciaux et de tous les dossiers.</p>
+      {% else %}
+      <h2 class="auth-h">Connexion</h2>
+      <p class="auth-p">Ton espace conseil EPI : tes dossiers clients, enregistrés automatiquement.</p>
+      {% endif %}
+    </div>
+    {% if page != 'non_configure' %}
+    <label class="field"><span class="field-label">E-mail</span><input class="input" name="email" type="email" required autofocus autocomplete="username" placeholder="prenom.nom@netexial.com"></label>
+    <label class="field"><span class="field-label">Mot de passe</span>
+      <span class="input-wrap"><input class="input" name="mdp" id="mdp" type="password" required autocomplete="current-password">
+      <button type="button" class="input-icon-btn" id="eye" aria-label="Afficher le mot de passe" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
+    <button class="btn btn-accent btn-big">Se connecter
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></button>
+    <script>
+    document.getElementById('eye').onclick = function () {
+      const i = document.getElementById('mdp'), v = i.type === 'password';
+      i.type = v ? 'text' : 'password'; this.setAttribute('aria-pressed', v);
+    };
+    </script>
+    {% endif %}
+  {% endif %}
+  {% if erreur %}<div class="err" role="alert">{{ erreur }}</div>{% endif %}
+</form>
+{% endblock %}
+
+{# ───────── mot de passe / utilisateurs (dans l'application) ───────── #}
+{% block content %}
+{% if page == 'mdp' %}
+<div class="page-header">
+  <div>
+    <h1>{% if force %}Choisis ton mot de passe{% else %}Mot de passe{% endif %}</h1>
+    <p class="sub">{% if force %}Tu t'es connecté avec un mot de passe temporaire : choisis le tien pour continuer.{% else %}Change le mot de passe de ton compte.{% endif %}</p>
+  </div>
+</div>
+<form class="card" method="post" style="max-width:520px">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label class="field"><span class="field-label">Mot de passe actuel{% if force %} (temporaire){% endif %}</span><input class="input" name="actuel" type="password" required autocomplete="current-password"></label>
+  <label class="field"><span class="field-label">Nouveau mot de passe (8 caractères minimum)</span><input class="input" name="mdp" type="password" minlength="8" required autocomplete="new-password"></label>
+  <label class="field"><span class="field-label">Confirmer</span><input class="input" name="mdp2" type="password" minlength="8" required autocomplete="new-password"></label>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <button class="btn btn-accent">Enregistrer</button>
+    {% if not force %}<a href="{{ url_for('index') }}#tableau">Annuler</a>{% endif %}
+  </div>
+  {% if erreur %}<div class="err" role="alert">{{ erreur }}</div>{% endif %}
+</form>
+
+{% elif page == 'admin' %}
+<div class="page-header">
+  <div>
+    <h1>Utilisateurs</h1>
+    <p class="sub">Seul un administrateur crée les comptes. Les commerciaux se connectent sur {{ url_for('login') }}, les administrateurs sur leur adresse dédiée.</p>
+  </div>
+</div>
+{% if erreur %}<div class="err" role="alert" style="margin-bottom:16px">{{ erreur }}</div>{% endif %}
+{% if mdp_temp %}
+<div class="temp" role="status">
+  <b>Mot de passe temporaire pour {{ mdp_temp[0] }}</b>
+  <code>{{ mdp_temp[1] }}</code>
+  <span>À transmettre à la personne : il ne sera plus affiché. Elle choisira son propre mot de passe à la première connexion.<br>
+  Adresse de connexion : <b>{{ request.host_url.rstrip('/') }}{{ url_for('login_admin') if mdp_temp|length > 2 and mdp_temp[2] == 'admin' else url_for('login') }}</b></span>
+</div>
+{% endif %}
+
+<form class="card" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="creer">
+  <h3 class="card-title">Nouveau compte</h3>
+  <div class="row-form">
+    <label class="field"><span class="field-label">Nom et prénom</span><input class="input" name="nom" required></label>
+    <label class="field"><span class="field-label">E-mail</span><input class="input" name="email" type="email" required></label>
+    <label class="field"><span class="field-label">Rôle</span>
+      <select class="input" name="role"><option value="commercial">Commercial</option><option value="admin">Administrateur</option></select></label>
+    <button class="btn btn-accent" style="align-self:end">Créer le compte</button>
+  </div>
+</form>
+
+<div class="card" style="padding:0;overflow-x:auto">
+  <table class="dos-table">
+    <thead><tr><th scope="col">Nom</th><th scope="col">E-mail</th><th scope="col">Rôle</th><th scope="col">Dossiers</th><th scope="col">État</th><th scope="col"><span class="hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td class="cl"><span class="avatar sm" aria-hidden="true">{{ u.nom[:1]|upper }}</span>{{ u.nom }}{% if u.id == g.user.id %} <span class="muted">(toi)</span>{% endif %}</td>
+        <td>{{ u.email }}</td>
+        <td><span class="typ {{ 'g' if u.role == 'admin' }}">{{ 'Administrateur' if u.role == 'admin' else 'Commercial' }}</span></td>
+        <td>{{ u.nb_dossiers }}</td>
+        <td>{% if u.actif %}<span class="etat on">Actif</span>{% else %}<span class="etat off">Désactivé</span>{% endif %}</td>
+        <td><div class="acts">
+          <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="role"><input type="hidden" name="role" value="{{ 'commercial' if u.role == 'admin' else 'admin' }}"><button class="mini">{{ 'Passer commercial' if u.role == 'admin' else 'Passer admin' }}</button></form>
+          <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="reinit"><button class="mini">Réinitialiser le mot de passe</button></form>
+          {% if u.id != g.user.id %}
+          <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="{{ 'desactiver' if u.actif else 'activer' }}"><button class="mini {{ 'danger' if u.actif }}">{{ 'Désactiver' if u.actif else 'Réactiver' }}</button></form>
+          {% endif %}
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="muted" style="font-size:13px">Un compte désactivé ne peut plus se connecter ; ses dossiers restent visibles par les administrateurs.</p>
+{% endif %}
+{% endblock %}

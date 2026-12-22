@@ -1,0 +1,7 @@
+flask>=3.0
+requests>=2.31
+PyMuPDF>=1.23
+# version exacte : garantit une lecture du tableau identique sur tous les postes
+pdfplumber==0.11.10
+pdfminer.six==20260107
+gunicorn>=22
