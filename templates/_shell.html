@@ -9,8 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20">
-<script>try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=22">
 {% block head %}{% endblock %}
 </head>
 <body class="shell-body">
@@ -48,10 +47,6 @@
     </nav>
 
     <div class="sidebar-footer">
-      <div class="theme-row">
-        <span>Thème sombre</span>
-        <button class="theme-toggle" id="theme" type="button" role="switch" aria-checked="false" aria-label="Thème sombre"></button>
-      </div>
       <details class="umenu">
         <summary class="user-badge" aria-label="Mon compte">
           <span class="avatar" aria-hidden="true">{{ (g.user.nom or '?')[:1]|upper }}</span>
@@ -77,14 +72,6 @@
 <script>
 (function () {
   const $ = s => document.querySelector(s);
-  const theme = $('#theme');
-  const sync = () => theme.setAttribute('aria-checked', document.documentElement.dataset.theme === 'dark');
-  sync();
-  theme.onclick = () => {
-    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t; sync();
-    try { localStorage.setItem('theme', t); } catch (e) {}
-  };
   const sb = $('#sidebar'), scrim = $('#scrim'), mt = $('#menuToggle');
   const menu = open => { sb.classList.toggle('open', open); scrim.hidden = !open; mt.setAttribute('aria-expanded', open); };
   mt.onclick = () => menu(!sb.classList.contains('open'));

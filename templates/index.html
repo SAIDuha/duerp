@@ -9,20 +9,15 @@
   </div>
   <div class="page-header-actions">
     <span class="savest" id="saveState" aria-live="polite"></span>
-    <button class="btn btn-ghost" id="toDossiers" type="button">← Mes dossiers</button>
+    <button class="btn btn-ghost" id="toDossiers" type="button">Mes dossiers</button>
     <button class="btn btn-accent" id="newDossier" type="button">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       Nouveau dossier client</button>
   </div>
 </div>
 <div class="flowbar" id="flowbar">
-  <ol class="steps" id="stepsNav" aria-label="Étapes du dossier">
-    <li id="s1" class="on">1 · Import</li>
-    <li id="s2">2 · Questions</li>
-    <li id="s3">3 · Normes et PDF</li>
-  </ol>
+  <p class="etape" id="etape"></p>
 </div>
-<nav class="tabs hidden" id="tabs" role="tablist" aria-label="Populations"></nav>
 
   <!-- ── Tableau de bord ── -->
   <section id="v-dash" class="hidden">
@@ -131,30 +126,43 @@
   </section>
 
   <!-- ── Étape 2 : questions ── -->
-  <section id="v-questions" class="cols hidden">
-    <div class="main">
-      <div class="head">
-        <h2 id="pop-name" class="pop-title"></h2>
-        <span class="muted" id="pop-count"></span>
+  <section id="v-questions" class="hidden">
+    <div class="qband">
+      <div class="qband-top"><span>Étape <b>2 sur 3</b> · Questions au client</span><span id="pop-avance"></span></div>
+      <div class="qband-row">
+        <div class="popsel" id="popsel">
+          <button class="popsel-btn" id="pop-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="pop-panel">
+            <span class="popsel-txt"><small id="pop-rang"></small><b id="pop-name"></b></span>
+            <span class="popsel-count" id="pop-count"></span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="popsel-panel hidden" id="pop-panel">
+            <input class="input" id="pop-search" type="search" placeholder="Rechercher une population…" aria-label="Rechercher une population" autocomplete="off">
+            <div class="popsel-filtres" id="pop-filtres" role="group" aria-label="Filtrer les populations"></div>
+            <div class="popsel-list" id="pop-list" role="listbox" aria-label="Populations"></div>
+          </div>
+        </div>
+        <button class="btn btn-accent" id="next" type="button"></button>
       </div>
-      <span class="muted" id="pop-meta"></span>
-      <div id="table"></div>
-      <div><button class="linkbtn" id="toggleAll" type="button">Afficher aussi les questions non signalées par le DUERP</button></div>
+      <div class="qband-bar" aria-hidden="true"><i id="pop-bar"></i></div>
     </div>
-    <aside class="side" aria-label="Synthèse">
-      <div class="synth" aria-live="polite">
-        <span class="over" id="synth-title">Normes retenues</span>
-        <div id="synth-list"></div>
-        <hr>
-        <span class="rest" id="synth-rest"></span>
+    <div class="qcols">
+      <div class="qmain">
+        <span class="muted" id="pop-meta"></span>
+        <div id="table"></div>
+        <div class="qfoot">
+          <button class="linkbtn" id="toggleAll" type="button"></button>
+          <button class="btn btn-accent" id="next2" type="button"></button>
+        </div>
       </div>
-      <div class="card hidden" id="alerts-card">
-        <span class="over">À signaler</span>
-        <div id="alerts" style="display:flex;flex-direction:column;gap:8px"></div>
-      </div>
-      <button class="btn btn-accent btn-wide" id="next" type="button"></button>
-      <button class="btn btn-ghost btn-wide" id="toResults" type="button">Voir les normes et le PDF de toutes les populations</button>
-    </aside>
+      <aside class="qside" aria-label="Normes de cette population">
+        <div><h2>Normes de cette population</h2><small class="muted">Niveau minimum exigé</small></div>
+        <div id="synth-list" aria-live="polite"></div>
+        <div id="alerts"></div>
+        <p class="qside-rest" id="synth-rest"></p>
+        <button class="btn btn-ghost" id="toResults" type="button">Voir les normes et le PDF</button>
+      </aside>
+    </div>
   </section>
 
   <!-- ── Étape 3 : normes, collections, PDF ── -->
@@ -266,15 +274,14 @@ function step(n) {
     a.dataset.nav === (n === -1 ? 'tableau' : n === 0 ? 'dossiers' : n === 1 ? 'nouveau' : '')));
   const h = n === -1 ? '#tableau' : n === 0 ? '#dossiers' : n === 1 ? '#nouveau' : (DOSSIER_ID ? '#dossier-' + DOSSIER_ID : location.hash);
   if (location.hash !== h) history.replaceState(null, '', h);
-  ['s1','s2','s3'].forEach((id, i) => { const el = $('#'+id); el.className = i+1 < n ? 'done' : (i+1 === n ? 'on' : ''); });
-  $('#s1').textContent = n > 1 ? '1 · Import ✓' : '1 · Import';
-  $('#s2').textContent = MODE === 'grille' ? '2 · Grille des risques' : '2 · Questions';
-  $('#s3').textContent = '3 · Normes et PDF';
+  const ETAPES = ['', 'Import', MODE === 'grille' ? 'Grille des risques' : 'Questions au client', 'Normes et PDF'];
+  if (!horsDossier) $('#etape').innerHTML = `Étape <b>${n} sur 3</b> · ${ETAPES[n]}`;
+  if (n === 2 && MODE === 'duerp') $('#flowbar').classList.add('hidden');   // l'étape est déjà dans le bandeau
+  fermerPop();
   $('#v-import').classList.toggle('hidden', n !== 1);
   $('#v-questions').classList.toggle('hidden', !(n === 2 && MODE === 'duerp'));
   $('#v-grille').classList.toggle('hidden', !(n === 2 && MODE === 'grille'));
   $('#v-results').classList.toggle('hidden', n !== 3);
-  $('#tabs').classList.toggle('hidden', !(n === 2 && MODE === 'duerp'));
   window.scrollTo({ top: 0 });
   document.getElementById('main').scrollTo && document.getElementById('main').scrollTo({ top: 0 });
 }
@@ -330,14 +337,38 @@ function progress(pi) {
   return { total: vis.length, done };
 }
 
-function renderTabs() {
-  $('#tabs').innerHTML = DATA.populations.map((p, i) => {
-    const pr = progress(i);
-    const ok = pr.total === 0 || pr.done === pr.total;
-    const badge = pr.total === 0 ? '–' : (ok ? '✓' : pr.total - pr.done);
-    return `<button class="tab" role="tab" type="button" data-pop="${i}" aria-selected="${i === CUR}">${esc(p.population)}<span class="badge ${ok && pr.total ? 'ok' : ''}">${badge}</span></button>`;
-  }).join('');
+// ── liste déroulante des populations (prévue pour des dizaines de populations) ──
+let POPF = 'toutes';
+const sansAccent = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const finie = pr => pr.done === pr.total;   // rien à demander = terminée
+function renderSelecteur() {
+  const prs = DATA.populations.map((_, i) => progress(i)), nb = prs.length, fin = prs.filter(finie).length, pr = prs[CUR];
+  $('#pop-rang').textContent = `Population ${CUR + 1} sur ${nb}`;
+  $('#pop-name').textContent = DATA.populations[CUR].population;
+  $('#pop-count').textContent = pr.total ? `${pr.done} / ${pr.total} répondue${pr.done > 1 ? 's' : ''}` : 'Rien à demander';
+  $('#pop-avance').textContent = `${fin} / ${nb} population${nb > 1 ? 's terminées' : ' terminée'}`;
+  $('#pop-bar').style.width = (nb ? 100 * fin / nb : 0) + '%';
+  $('#pop-filtres').innerHTML = [['toutes', 'Toutes', nb], ['afaire', 'À traiter', nb - fin], ['finies', 'Terminées', fin]]
+    .map(([k, l, c]) => `<button type="button" data-f="${k}" aria-pressed="${POPF === k}">${l} · ${c}</button>`).join('');
+  const mot = sansAccent($('#pop-search').value.trim());
+  const lignes = DATA.populations.map((p, i) => [p, i, prs[i]])
+    .filter(([p, , x]) => (!mot || sansAccent(p.population).includes(mot)) && (POPF === 'toutes' || finie(x) === (POPF === 'finies')));
+  $('#pop-list').innerHTML = lignes.map(([p, i, x]) => `<button type="button" role="option" data-pop="${i}" aria-selected="${i === CUR}">
+      <i>${i + 1}</i><span>${esc(p.population)}</span><em class="${finie(x) ? 'fin' : ''}">${!x.total ? 'Rien à demander' : finie(x) ? 'Terminée' : `${x.done} / ${x.total}`}</em></button>`).join('')
+    || '<p class="popsel-vide">Aucune population ne correspond.</p>';
 }
+function ouvrirPop() {
+  POPF = 'toutes'; $('#pop-search').value = ''; renderSelecteur();
+  $('#pop-panel').classList.remove('hidden'); $('#pop-btn').setAttribute('aria-expanded', 'true');
+  const cur = $('#pop-list [aria-selected="true"]');
+  if (cur) $('#pop-list').scrollTop = cur.offsetTop - 80;
+  $('#pop-search').focus({ preventScroll: true });
+}
+function fermerPop(focus) {
+  $('#pop-panel').classList.add('hidden'); $('#pop-btn').setAttribute('aria-expanded', 'false');
+  if (focus) $('#pop-btn').focus();
+}
+function choisirPop(i) { CUR = i; fermerPop(); renderPop(); window.scrollTo({ top: 0 }); }
 
 function proofHtml(g) {
   if (!g.preuves || !g.preuves.length) return '';
@@ -356,35 +387,31 @@ function seg(pi, id) {
 
 function renderPop() {
   const pi = CUR, p = DATA.populations[pi];
-  renderTabs();
-  $('#pop-name').textContent = p.population;
-  const pr = progress(pi);
-  $('#pop-count').textContent = pr.total ? `${pr.done} réponse(s) sur ${pr.total}` : '';
+  renderSelecteur();
   $('#pop-meta').textContent = `${p.nb_lignes} ligne(s) du DUERP` + (p.nb_lignes_communes ? ` + ${p.nb_lignes_communes} commune(s) à toutes les unités` : '');
   $('#toggleAll').textContent = showAll ? 'Masquer les questions non signalées par le DUERP' : 'Afficher aussi les questions non signalées par le DUERP';
 
-  const firstOpen = QUESTIONS.find(q => visible(pi, q) && ANS[pi][q.id] === 'inconnu');
-  let rows = '', lastCat = '', lastProof = '';
+  let rows = '', lastProof = '';
   QUESTIONS.forEach(q => {
     if (!visible(pi, q)) return;
     const g = qinfo(pi, q.id);
-    const fam = q.cat !== lastCat && !q.gate ? FAM[q.cat] || q.cat : '';
-    if (!q.gate) lastCat = q.cat;
-    const prevProof = lastProof;
-    if (!q.gate && g.preuves && g.preuves.length) lastProof = g.preuves[0].texte;
-    const cls = [q.gate ? 'sub-row' : 'main-row', firstOpen && firstOpen.id === q.id ? 'current' : '', !q.gate && !g.pertinente ? 'irrel' : ''].join(' ');
-    rows += `<tr class="${cls}">
-      <td class="fam">${esc(fam)}</td>
-      <td><span class="qtext">${q.gate ? '↳ ' : `<span class="qid">${q.id}</span>`}${esc(q.text)}</span></td>
-      <td>${q.gate ? '' : (g.preuves && g.preuves.length && g.preuves[0].texte === prevProof ? '<span class="proof">Même ligne que ci-dessus</span>' : proofHtml(g))}</td>
-      <td>${seg(pi, q.id)}</td></tr>`;
+    let preuve = '';
+    if (!q.gate) {
+      const t = g.preuves && g.preuves.length ? g.preuves[0].texte : '';
+      preuve = t && t === lastProof ? '<div class="proof">Même ligne du DUERP que ci-dessus</div>' : proofHtml(g);
+      if (t) lastProof = t;
+    }
+    rows += `<div class="qrow ${q.gate ? 'sub' : ''} ${!q.gate && !g.pertinente ? 'irrel' : ''}">
+      <span class="qlet">${q.id}</span>
+      <div class="qbody">${q.gate ? '' : `<small>${esc(FAM[q.cat] || q.cat)}</small>`}<span class="qtext">${esc(q.text)}</span>${preuve}</div>
+      ${seg(pi, q.id)}</div>`;
   });
-  $('#table').innerHTML = rows
-    ? `<div class="tablebox"><table><thead><tr><th scope="col" style="width:130px">Famille</th><th scope="col">Question</th><th scope="col">Ligne du DUERP</th><th scope="col" style="width:200px">Réponse client</th></tr></thead><tbody>${rows}</tbody></table></div>`
+  $('#table').innerHTML = rows ? `<div class="qlist">${rows}</div>`
     : `<div class="empty">Aucune ligne du DUERP de cette population ne correspond à un risque du questionnaire.<br>Rien à demander au client pour ce métier.</div>`;
 
   const nxt = DATA.populations[pi + 1];
-  $('#next').textContent = nxt ? `Valider et passer à « ${nxt.population} »` : 'Voir les normes';
+  $('#next').textContent = nxt ? 'Suivante' : 'Voir les normes';
+  $('#next2').textContent = nxt ? `Suivante : ${nxt.population}` : 'Voir les normes et le PDF';
   updateSynth();
 }
 
@@ -395,10 +422,24 @@ $('#table').addEventListener('click', e => {
   ANS[CUR][q.id] = b.dataset.v;
   if (!q.gate && b.dataset.v !== 'oui') QUESTIONS.filter(x => x.gate === q.id).forEach(x => { ANS[CUR][x.id] = 'inconnu'; });
   renderPop();
+  const nb = document.querySelector(`button[data-q="${q.id}"][data-v="${b.dataset.v}"]`); if (nb) nb.focus({ preventScroll: true });
 });
-$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-pop]'); if (b) { CUR = +b.dataset.pop; renderPop(); } });
+$('#pop-btn').onclick = () => $('#pop-panel').classList.contains('hidden') ? ouvrirPop() : fermerPop();
+$('#pop-search').addEventListener('input', renderSelecteur);
+$('#pop-filtres').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { POPF = b.dataset.f; renderSelecteur(); $(`#pop-filtres [data-f="${POPF}"]`).focus(); } });
+$('#pop-list').addEventListener('click', e => { const b = e.target.closest('[data-pop]'); if (b) { choisirPop(+b.dataset.pop); $('#pop-btn').focus({ preventScroll: true }); } });
+$('#popsel').addEventListener('keydown', e => {   // clavier : flèches, Entrée, Échap
+  if ($('#pop-panel').classList.contains('hidden')) return;
+  if (e.key === 'Escape') { e.preventDefault(); return fermerPop(true); }
+  const opts = [...document.querySelectorAll('#pop-list [data-pop]')], k = opts.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown') { e.preventDefault(); (opts[k + 1] || opts[k] || $('#pop-search')).focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); (k > 0 ? opts[k - 1] : $('#pop-search')).focus(); }
+  if (e.key === 'Enter' && e.target.id === 'pop-search' && opts[0]) { e.preventDefault(); opts[0].click(); }
+});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#popsel')) fermerPop(); });
+$('#popsel').addEventListener('focusout', e => { if (e.relatedTarget && !e.relatedTarget.closest('#popsel')) fermerPop(); });
 $('#toggleAll').onclick = () => { showAll = !showAll; renderPop(); };
-$('#next').onclick = () => { if (CUR < DATA.populations.length - 1) { CUR++; renderPop(); window.scrollTo({ top: 0 }); } else showResults(); };
+$('#next').onclick = $('#next2').onclick = () => { if (CUR < DATA.populations.length - 1) { CUR++; renderPop(); window.scrollTo({ top: 0 }); } else showResults(); };
 $('#toResults').onclick = () => showResults();
 
 function reponses(pi) {
@@ -437,13 +478,16 @@ async function updateSynth() {
   const seq = ++synthSeq, pi = CUR;
   const [res] = await normes([pi]);
   if (seq !== synthSeq) return;
-  $('#synth-title').textContent = 'Normes retenues · ' + DATA.populations[pi].population;
-  $('#synth-list').innerHTML = normesHtml(res) + (res.collections.propositions.length ? '<hr><span class="over">Collection préconisée</span>' + collHtml(res.collections) : '');
-  const pr = progress(pi);
-  $('#synth-rest').textContent = pr.total - pr.done ? `${pr.total - pr.done} question(s) sans réponse.` : 'Toutes les questions ont une réponse.';
-  const al = alertesDe(res);
-  $('#alerts').innerHTML = al.map(a => `<p class="alert">${esc(a)}</p>`).join('');
-  $('#alerts-card').classList.toggle('hidden', !al.length);
+  const lettres = n => [...new Set((n.pourquoi.join(' ').match(/\b[A-Z]{1,2}(?= oui)/g) || []).filter(x => ANS[pi][x] === 'oui'))];
+  $('#synth-list').innerHTML = (res.normes.length ? res.normes.map(n => {
+      const l = lettres(n);
+      return `<div class="qn"><small>${esc(n.famille)}</small><b>${esc(n.label)}</b>` +
+        (l.length ? `<small>vient de${l.length > 1 ? 's questions' : ' la question'} ${l.join(', ')}</small>` : '') + '</div>';
+    }).join('') : '<p class="qn-vide">Aucune norme pour l\'instant. Elles s\'ajoutent ici à chaque « Oui ».</p>') +
+    (res.collections.propositions.length ? `<div class="qn"><small>Collection préconisée</small>${collHtml(res.collections)}</div>` : '');
+  const sans = QUESTIONS.filter(q => visible(pi, q) && ANS[pi][q.id] === 'inconnu').map(q => q.id);
+  $('#synth-rest').textContent = sans.length ? `Sans réponse, compté comme « non » : ${sans.join(', ')}.` : 'Toutes les questions ont une réponse.';
+  $('#alerts').innerHTML = alertesDe(res).filter(a => !a.startsWith('Questions sans réponse')).map(a => `<p class="alert">${esc(a)}</p>`).join('');
 }
 
 // ── assistant sans DUERP (maquette C) ──

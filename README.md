@@ -98,7 +98,7 @@ Tests des règles : `python tests/test_regles.py`.
 
 - Page de connexion publique (titre, carte de connexion, visuel animé).
 - Application avec **sidebar NETEXIAL** : *Tableau de bord*, *Nouveau dossier*, *Mes dossiers*,
-  et *Utilisateurs* pour les administrateurs ; thème sombre et compte en bas de la sidebar.
+  et *Utilisateurs* pour les administrateurs ; compte en bas de la sidebar.
 - **Tableau de bord** : dossiers du mois, 7 derniers jours, part des dossiers avec PDF, avec / sans DUERP,
   derniers dossiers, collection la plus préconisée, norme la plus exigée (admin : « Toute l'équipe »).
 - L'adresse suit l'écran (`#tableau`, `#dossiers`, `#nouveau`, `#dossier-12`) : actualiser la page

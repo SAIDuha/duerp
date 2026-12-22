@@ -304,9 +304,20 @@ def analyser_population(p: dict, annexe: list):
 
 # ───────────────────────── PDF ─────────────────────────
 
+def _champs(page, name):
+    """Champs de la page portant ce nom. Le formulaire (387 champs) n'est parcouru qu'une fois par page."""
+    index = getattr(page, "_index_champs", None)
+    if index is None:
+        index = {}
+        for w in page.widgets():
+            index.setdefault(w.field_name, []).append(w.xref)
+        page._index_champs = index
+    return [page.load_widget(x) for x in index.get(name, [])]
+
+
 def _set_text(page, name, value):
-    for w in page.widgets():
-        if w.field_name == name:
+    for w in _champs(page, name):
+        if w is not None:
             w.field_value = value or ""
             if name.startswith("Risques_") and not name.endswith("_Fonction"):
                 w.text_fontsize = 9  # même taille pour toutes les cases de la grille (X, +, +++)
@@ -331,8 +342,8 @@ def _set_text(page, name, value):
 
 def _set_check(page, name, on_state):
     """Case à cocher (ou groupe de cases portant le même nom) : coche celle dont l'état « on » vaut on_state."""
-    for w in page.widgets():
-        if w.field_name == name and w.field_type in (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON):
+    for w in _champs(page, name):
+        if w.field_type in (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON):
             w.field_value = w.on_state() if (on_state is True or w.on_state() == on_state) else "Off"
             w.update()
 
@@ -382,13 +393,12 @@ def _remplir_grille(page, pops, debut):
             _set_text(page, ln + SUFFIXE[k], (p["grille"].get(k, "") if p else "") or "")
         if p and p.get("preponderant") in SUFFIXE:
             # « entourer le risque prépondérant »
-            for w in page.widgets():
-                if w.field_name == ln + SUFFIXE[p["preponderant"]]:
-                    r = pymupdf.Rect(w.rect) + (-1, -1, 1, 1)
-                    a = page.add_circle_annot(r)
-                    a.set_colors(stroke=(0.99, 0.38, 0))
-                    a.set_border(width=1.2)
-                    a.update()
+            for w in _champs(page, ln + SUFFIXE[p["preponderant"]]):
+                r = pymupdf.Rect(w.rect) + (-1, -1, 1, 1)
+                a = page.add_circle_annot(r)
+                a.set_colors(stroke=(0.99, 0.38, 0))
+                a.set_border(width=1.2)
+                a.update()
 
 
 def generer_pdf(dossier: dict) -> bytes:
