@@ -173,7 +173,7 @@ td { padding:14px 16px; vertical-align:top; }
 @media (max-width:640px){ .asst-main, .asst-nav, .asst-side { flex-basis:100%; min-width:0; } .metname { font-size:22px; } }
 
 /* ── Collections + dossier PDF ── */
-.coll { border-left:4px solid #FC6100; padding:8px 12px; background:var(--bg-soft); border-radius:6px; font-size:14px; }
+.coll { padding:10px 14px; background:var(--bg-soft); border-radius:10px; font-size:14px; }
 .coll b { font-family:var(--display); font-weight:600; letter-spacing:.4px; }
 .coll span { color:var(--muted); font-size:12px; }
 .dossier { border:1px solid var(--border); border-radius:14px; padding:22px; display:flex; flex-direction:column; gap:16px; background:var(--card); }
@@ -509,3 +509,4 @@ body.shell-body, body.public-body { background:var(--page); }
   .popsel-count { display:none; }
   .qlist { padding:4px 16px; } .qrow { grid-template-columns:40px minmax(0,1fr); } .qrow .seg { grid-column:1 / -1; } .qrow .seg button { flex:1; } .qrow.sub { margin-left:16px; }
 }
+.coll + .coll { margin-top:6px; }
