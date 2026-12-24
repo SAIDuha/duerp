@@ -4,7 +4,6 @@
   - choix des collections NETEXIAL (tableau récapitulatif de Karine) ;
   - remplissage du PDF officiel (modeles/Etude_besoins_client_EPI.pdf, champs nommés).
 """
-import datetime as dt
 import io
 import os
 from itertools import combinations
@@ -14,6 +13,7 @@ import pymupdf
 from collections_epi import (COLLECTIONS, NIVEAUX_A_VERIFIER, NOMS_FAMILLES,
                              NORME_VERS_FAMILLE)
 from questions import QUESTIONS, compute_norms
+from temps import aujourdhui
 
 MODELE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modeles", "Etude_besoins_client_EPI.pdf")
 NB_LIGNES_PDF = 16      # lignes « Fonction » de la page 2
@@ -315,29 +315,72 @@ def _champs(page, name):
     return [page.load_widget(x) for x in index.get(name, [])]
 
 
-def _set_text(page, name, value):
+HELV = pymupdf.Font("helv")
+
+
+def _largeur(texte, taille):
+    return HELV.text_length(texte, fontsize=taille)   # accents, œ et apostrophes compris
+
+
+MARGE = 7   # points perdus à gauche et à droite dans un champ du formulaire
+
+
+def _lignes(texte, largeur, taille):
+    """Découpe un texte en lignes de `largeur` points (Helvetica, coupure aux espaces)."""
+    out, cur = [], ""
+    for mot in texte.split():
+        while _largeur(mot, taille) > largeur and len(mot) > 1:   # mot plus long que la ligne
+            n = len(mot) - 1
+            while n > 1 and _largeur(mot[:n], taille) > largeur:
+                n -= 1
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(mot[:n])
+            mot = mot[n:]
+        essai = f"{cur} {mot}" if cur else mot
+        if _largeur(essai, taille) <= largeur:
+            cur = essai
+        else:
+            out.append(cur)
+            cur = mot
+    return out + [cur] if cur else out
+
+
+def _taille_qui_tient(texte, largeur, hauteur, maxi, mini):
+    """(taille, nb de lignes) de la plus grande police qui tient dans la case, sinon None."""
+    t = maxi
+    while t >= mini:
+        n = len(_lignes(texte, largeur - MARGE, t))
+        if n <= 1 or 2.5 + n * 1.17 * t <= hauteur:
+            return t, n
+        t -= 0.25
+    return None
+
+
+def _set_text(page, name, value, maxi=None, mini=5):
+    """Remplit un champ. Renvoie False si le texte ne tient pas en entier à l'affichage (il reste entier dans le champ)."""
+    tient = True
     for w in _champs(page, name):
-        if w is not None:
-            w.field_value = value or ""
-            if name.startswith("Risques_") and not name.endswith("_Fonction"):
-                w.text_fontsize = 9  # même taille pour toutes les cases de la grille (X, +, +++)
-            taille = w.text_fontsize or 9
-            if value and len(value) * taille * 0.52 > w.rect.width - 4:
-                # texte trop long pour la case : plus grande police qui tient, sur 1 ou plusieurs lignes
-                # (≈ 0,52 × taille par caractère en Helvetica, interligne ≈ 1,2 × taille)
-                t = taille
-                while t > 4.5:
-                    par_ligne = max(1, int((w.rect.width - 4) / (t * 0.52)))
-                    lignes = -(-len(value) // par_ligne)
-                    if lignes * t * 1.4 <= w.rect.height - 2:
-                        break
-                    t -= 0.5
-                w.text_fontsize = t
-                if lignes > 1:
-                    w.field_flags |= pymupdf.PDF_TX_FIELD_IS_MULTILINE
+        if w is None:
+            continue
+        w.field_value = value or ""
+        if name.startswith("Risques_") and not name.endswith("_Fonction"):
+            w.text_fontsize = 9  # même taille pour toutes les cases de la grille (X, +, +++)
             w.update()
-            return True
-    return False
+            break
+        taille = maxi or w.text_fontsize or 9
+        if value:
+            r = _taille_qui_tient(value, w.rect.width, w.rect.height, taille, mini)
+            tient = r is not None
+            t, n = r or (mini, 1)
+            if maxi or t != taille or n > 1:
+                w.text_fontsize = t
+            if n > 1:
+                w.field_flags |= pymupdf.PDF_TX_FIELD_IS_MULTILINE
+        w.update()
+        break
+    return tient
 
 
 def _set_check(page, name, on_state):
@@ -348,23 +391,6 @@ def _set_check(page, name, on_state):
             w.update()
 
 
-def _texte_court(lignes, n, largeur=110):
-    """Répartit des morceaux de texte sur n lignes de formulaire."""
-    out, cur = [], ""
-    for m in lignes:
-        cand = (cur + " ; " + m) if cur else m
-        if len(cand) <= largeur or not cur:
-            cur = cand
-        else:
-            out.append(cur)
-            cur = m
-    if cur:
-        out.append(cur)
-    if len(out) > n:
-        out = out[:n - 1] + [" ; ".join(out[n - 1:])]
-    return out + [""] * (n - len(out))
-
-
 def _court(label):
     """« EN ISO 11611 classe 2 » -> « ISO 11611 cl. 2 » (place limitée dans le tableau de la page 3)."""
     import re
@@ -373,14 +399,19 @@ def _court(label):
     return re.sub(r"A(\d) B(\d) C(\d) D(\d) E(\d) F(\d)", r"A\1B\2C\3D\4E\5F\6", label)
 
 
-def _couper(texte, largeur):
-    """Coupe un texte en 2 lignes de formulaire (au dernier espace avant la largeur)."""
-    texte = " ".join((texte or "").split())
-    if len(texte) <= largeur:
-        return texte, ""
-    i = texte.rfind(" ", 0, largeur)
-    i = i if i > 0 else largeur
-    return texte[:i], texte[i:].strip()
+def _sur_plusieurs_champs(page, noms, texte, maxi=9, mini=6):
+    """Répartit un texte sur des lignes de formulaire successives, même taille partout. False si ça ne tient pas."""
+    champs = [_champs(page, n)[0] for n in noms]
+    largeur = min(w.rect.width for w in champs) - MARGE
+    t = maxi
+    while t >= mini:
+        lignes = _lignes(texte, largeur, t)
+        if len(lignes) <= len(noms):
+            for n, ligne in zip(noms, lignes + [""] * len(noms)):
+                _set_text(page, n, ligne, maxi=t)
+            return True
+        t -= 0.25
+    return False
 
 
 def _remplir_grille(page, pops, debut):
@@ -388,7 +419,7 @@ def _remplir_grille(page, pops, debut):
     for i in range(NB_LIGNES_PDF):
         ln = f"Risques_L{i + 1:02d}_"
         p = pops[debut + i] if debut + i < len(pops) else None
-        _set_text(page, ln + "Fonction", p["population"] if p else "")
+        _set_text(page, ln + "Fonction", p["population"] if p else "", mini=3.5)
         for k in CLES:
             _set_text(page, ln + SUFFIXE[k], (p["grille"].get(k, "") if p else "") or "")
         if p and p.get("preponderant") in SUFFIXE:
@@ -399,6 +430,86 @@ def _remplir_grille(page, pops, debut):
                 a.set_colors(stroke=(0.99, 0.38, 0))
                 a.set_border(width=1.2)
                 a.update()
+
+
+def _annexe_detail(doc, pops, textes):
+    """Page(s) ajoutée(s) à la fin quand tout ne tient pas dans le formulaire : rien n'est perdu."""
+    marine, gris = (0.078, 0.106, 0.302), (0.76, 0.82, 0.92)
+    police = HELV
+    larg, haut = doc[0].rect.width, doc[0].rect.height
+    cols = [(20, 165), (190, 165), (360, 215)]
+    page = tw = None
+    y = 0.0
+
+    def nouvelle():
+        nonlocal page, tw, y
+        if page:
+            tw.write_text(page)
+        page = doc.new_page(width=larg, height=haut)
+        page.draw_rect(pymupdf.Rect(0, 0, larg, 54), color=marine, fill=marine)
+        titre = pymupdf.TextWriter(page.rect, color=(1, 1, 1))
+        titre.append((20, 34), "Annexe – Détail par métier", font=police, fontsize=17)
+        titre.write_text(page)
+        tw = pymupdf.TextWriter(page.rect, color=marine)
+        y = 78.0
+
+    def rangee(cellules, taille=8.5, trait=True):
+        nonlocal y
+        blocs = [_lignes(c or "–", w, taille) for c, (_, w) in zip(cellules, cols)]
+        h = max(len(b) for b in blocs) * taille * 1.25 + 7
+        if y + h > haut - 30:
+            nouvelle()
+        for b, (x, _) in zip(blocs, cols):
+            for k, ligne in enumerate(b):
+                tw.append((x, y + k * taille * 1.25), ligne, font=police, fontsize=taille)
+        y += h
+        if trait:
+            page.draw_line((20, y - taille - 1), (larg - 20, y - taille - 1), color=gris, width=.6)
+
+    nouvelle()
+    for nom, texte in textes:
+        for k, ligne in enumerate(_lignes(f"{nom} : {texte}", larg - 45, 9)):
+            if y > haut - 40:
+                nouvelle()
+            tw.append((20, y), ligne, font=police, fontsize=9)
+            y += 12
+        y += 6
+    if textes:
+        y += 8
+    rangee(["MÉTIER", "COLLECTION PRÉCONISÉE", "NORMES MINIMUM"], 8)
+    for p in pops:
+        props = p["collections"]["propositions"]
+        col = " ou ".join(" + ".join(x["collections"]) for x in props) if props \
+            else ("à définir (aucune collection ne couvre tout)" if p["normes"] else "pas d'EPI requis")
+        rangee([p["population"], col, ", ".join(_court(n["label"]) for n in p["normes"])])
+    tw.write_text(page)
+
+
+def _collections_section2(page, pops):
+    """Section 2 (3 lignes) : métier par métier si c'est lisible, sinon regroupé par collection. False = voir l'annexe."""
+    noms = [f"Collections_{i}" for i in (1, 2, 3)]
+    detail, groupes = [], {}
+    for p in pops:
+        props = p["collections"]["propositions"]
+        if props:
+            alt = " ou ".join(" + ".join(x["collections"]) for x in props)
+        else:
+            alt = "à définir (aucune collection ne couvre tout)" if p["normes"] else "pas d'EPI requis"
+        detail.append(f"{p['population']} : {alt}")
+        groupes.setdefault(alt, []).append(p["population"])
+    if len(detail) <= 3 and all(_largeur(t, 7) < 550 for t in detail):   # une ligne par métier
+        for n, t in zip(noms, detail + [""] * 3):
+            _set_text(page, n, t)
+        return True
+    if _sur_plusieurs_champs(page, noms, " ; ".join(detail), mini=7):
+        return True
+    if _sur_plusieurs_champs(page, noms, " ; ".join(f"{a} : {', '.join(m)}" for a, m in groupes.items()), mini=6.5):
+        return True
+    suite = "Détail par métier : voir l'annexe en fin de document."
+    court = " ; ".join(f"{a} ({len(m)} métier{'s' if len(m) > 1 else ''})" for a, m in groupes.items())
+    if not _sur_plusieurs_champs(page, noms, f"{court}. {suite}", mini=6.5):
+        _sur_plusieurs_champs(page, noms, suite)
+    return False
 
 
 def generer_pdf(dossier: dict) -> bytes:
@@ -412,20 +523,27 @@ def generer_pdf(dossier: dict) -> bytes:
     champs_p1 = ["Client_Societe", "Client_Adresse", "Client_Tel_1", "Client_CP", "Client_Ville", "Client_RCS",
                  "Client_Date", "Client_Tel_2", "Client_Fax", "Client_Interlocuteur", "Client_Fonction",
                  "Client_Mail", "Client_Tel_direct", "Netexial_Interlocuteur", "Netexial_Site", "Netexial_Tel"]
+    textes = []   # textes du client trop longs pour leur ligne : repris en entier dans l'annexe
     for c in champs_p1:
-        _set_text(p1, c, infos.get(c, ""))
+        if not _set_text(p1, c, infos.get(c, "")):
+            textes.append((c.split("_", 1)[1].replace("_", " "), infos[c]))
 
     # page 2 : besoins
-    for c in ("Besoins_Activite", "Besoins_Dotation", "Besoins_Raison"):
-        _set_text(p2, c, infos.get(c, ""))
+    for c, lib in (("Besoins_Activite", "Activité du client"), ("Besoins_Dotation", "Dotation actuelle"),
+                   ("Besoins_Raison", "Raison du changement")):
+        if not _set_text(p2, c, infos.get(c, "")):
+            textes.append((lib, infos[c]))
     determination = (infos.get("Besoins_Determination") or "").strip()
     if not determination and dossier.get("mode") == "duerp":
         determination = (f"Risques relevés dans le DUERP fourni par le client ({dossier.get('fichier', '')}), "
                          "confirmés par le client lors de l'entretien.")
-    d1, d2 = _couper(determination, 115)
-    _set_text(p2, "Besoins_Determination_1", d1)
-    _set_text(p2, "Besoins_Determination_2", d2)
-    _set_check(p2, "DUERP_presente", "Oui" if dossier.get("mode") == "duerp" else "Non")
+    determination = " ".join(determination.split())
+    if not _sur_plusieurs_champs(p2, ["Besoins_Determination_1", "Besoins_Determination_2"], determination):
+        _set_text(p2, "Besoins_Determination_1", _lignes(determination, 550, 8)[0], maxi=8)
+        _set_text(p2, "Besoins_Determination_2", "(suite dans l'annexe en fin de document)", maxi=8)
+        textes.append(("Détermination du besoin", determination))
+    duerp = dossier.get("mode") == "duerp" or infos.get("DUERP_presente") == "Oui"   # « Oui » repris d'une étude importée
+    _set_check(p2, "DUERP_presente", "Oui" if duerp else "Non")
     if infos.get("Synthese_risques") in ("Oui", "Non"):
         _set_check(p2, "Synthese_risques", infos["Synthese_risques"])
 
@@ -433,23 +551,13 @@ def generer_pdf(dossier: dict) -> bytes:
     _remplir_grille(p2, pops, 0)
 
     # section 2 : collections préconisées
-    morceaux = []
-    for p in pops:
-        props = p["collections"]["propositions"]
-        if props:
-            alt = " ou ".join(" + ".join(x["collections"]) for x in props)
-            morceaux.append(f"{p['population']} : {alt}")
-        elif p["normes"]:
-            morceaux.append(f"{p['population']} : à définir (aucune collection ne couvre tout)")
-        else:
-            morceaux.append(f"{p['population']} : pas d'EPI requis")
-    largeur = max(80, sum(len(m) + 3 for m in morceaux) // 3 + 20)  # répartit sur les 3 lignes
-    for i, t in enumerate(_texte_court(morceaux, 3, largeur)):
-        _set_text(p2, f"Collections_{i + 1}", t)
-    _set_text(p2, "Accessoires_1", infos.get("Accessoires", ""))
+    besoin_annexe = not _collections_section2(p2, pops)
+    if not _sur_plusieurs_champs(p2, ["Accessoires_1", "Accessoires_2"], infos.get("Accessoires", "")):
+        textes.append(("Accessoires complémentaires", infos["Accessoires"]))
+        _set_text(p2, "Accessoires_1", "voir l'annexe en fin de document")
 
     # page 3 : EPI préconisés (désignation = fonction, collection et normes minimum)
-    date = infos.get("Client_Date") or dt.date.today().strftime("%d/%m/%Y")
+    date = infos.get("Client_Date") or aujourdhui().strftime("%d/%m/%Y")
     groupes = {}  # fonctions qui ont la même collection et les mêmes normes = une seule ligne
     for p in pops:
         if not p["normes"]:
@@ -458,13 +566,20 @@ def generer_pdf(dossier: dict) -> bytes:
         col = " + ".join(props[0]["collections"]) if props else "collection à définir"
         normes = ", ".join(_court(n["label"]) for n in p["normes"])
         groupes.setdefault((col, normes), []).append(p["population"])
-    lignes_epi = [f"{col} — {', '.join(f)} ({normes})" for (col, normes), f in groupes.items()]
+    lignes_epi = []
+    for (col, normes), f in groupes.items():
+        t = f"{col} — {', '.join(f)} ({normes})"
+        if not _taille_qui_tient(t, 267, 15, 8, 5):   # trop de métiers pour une ligne : le détail est dans l'annexe
+            t = f"{col} — {len(f)} métier{'s' if len(f) > 1 else ''}, voir annexe ({normes})"
+            besoin_annexe = True
+        lignes_epi.append(t)
     if len(lignes_epi) > NB_LIGNES_EPI:
-        lignes_epi = lignes_epi[:NB_LIGNES_EPI - 1] + ["Autres fonctions : voir la section 2 (page 2)"]
+        lignes_epi = lignes_epi[:NB_LIGNES_EPI - 1] + ["Autres métiers : voir l'annexe en fin de document"]
+        besoin_annexe = True
     for i in range(NB_LIGNES_EPI):
         t = lignes_epi[i] if i < len(lignes_epi) else ""
         _set_text(p3, f"EPI_L{i + 1:02d}_Date", date if t else "")
-        _set_text(p3, f"EPI_L{i + 1:02d}_Designation", t)
+        _set_text(p3, f"EPI_L{i + 1:02d}_Designation", t, maxi=8)
 
     # page 4 : annexe soudure
     annexe = set(dossier.get("annexe") or [])
@@ -481,6 +596,9 @@ def generer_pdf(dossier: dict) -> bytes:
             extra.bake()  # champs figés : évite les doublons de noms de champs
             doc.insert_pdf(extra, start_at=pos)
             pos += 1
+
+    if besoin_annexe or textes:
+        _annexe_detail(doc, pops, textes)
 
     buf = io.BytesIO()
     doc.save(buf, garbage=3, deflate=True)

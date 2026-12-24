@@ -109,15 +109,15 @@
     {% for u in users %}
       <tr>
         <td class="cl"><span class="avatar sm" aria-hidden="true">{{ u.nom[:1]|upper }}</span>{{ u.nom }}{% if u.id == g.user.id %} <span class="muted">(toi)</span>{% endif %}</td>
-        <td>{{ u.email }}</td>
+        <td class="mail">{{ u.email }}</td>
         <td><span class="typ {{ 'g' if u.role == 'admin' }}">{{ 'Administrateur' if u.role == 'admin' else 'Commercial' }}</span></td>
-        <td>{{ u.nb_dossiers }}</td>
-        <td>{% if u.actif %}<span class="etat on">Actif</span>{% else %}<span class="etat off">Désactivé</span>{% endif %}</td>
+        <td data-l="Dossiers">{{ u.nb_dossiers }}</td>
+        <td data-l="État">{% if u.actif %}<span class="etat on">Actif</span>{% else %}<span class="etat off">Désactivé</span>{% endif %}</td>
         <td><div class="acts">
-          <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="role"><input type="hidden" name="role" value="{{ 'commercial' if u.role == 'admin' else 'admin' }}"><button class="mini">{{ 'Passer commercial' if u.role == 'admin' else 'Passer admin' }}</button></form>
-          <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="reinit"><button class="mini">Réinitialiser le mot de passe</button></form>
+          <form method="post" data-confirm="{{ u.nom }} deviendra {{ 'commercial' if u.role == 'admin' else 'administrateur' }}. Continuer ?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="role"><input type="hidden" name="role" value="{{ 'commercial' if u.role == 'admin' else 'admin' }}"><button class="mini">{{ 'Passer commercial' if u.role == 'admin' else 'Passer admin' }}</button></form>
+          <form method="post" data-confirm="Le mot de passe actuel de {{ u.nom }} ne marchera plus. Créer un mot de passe temporaire ?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="reinit"><button class="mini">Réinitialiser le mot de passe</button></form>
           {% if u.id != g.user.id %}
-          <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="{{ 'desactiver' if u.actif else 'activer' }}"><button class="mini {{ 'danger' if u.actif }}">{{ 'Désactiver' if u.actif else 'Réactiver' }}</button></form>
+          <form method="post" {% if u.actif %}data-confirm="{{ u.nom }} ne pourra plus se connecter. Désactiver ce compte ?"{% endif %}><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="{{ 'desactiver' if u.actif else 'activer' }}"><button class="mini {{ 'danger' if u.actif }}">{{ 'Désactiver' if u.actif else 'Réactiver' }}</button></form>
           {% endif %}
         </div></td>
       </tr>
@@ -127,4 +127,10 @@
 </div>
 <p class="muted" style="font-size:13px">Un compte désactivé ne peut plus se connecter ; ses dossiers restent visibles par les administrateurs.</p>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('[data-confirm]').forEach(f => f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
+</script>
 {% endblock %}

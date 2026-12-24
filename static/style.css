@@ -117,8 +117,6 @@ td { padding:14px 16px; vertical-align:top; }
 .met b { font-weight:500; font-size:14px; display:block; overflow-wrap:anywhere; }
 .met span.i { font-size:12px; color:#98B2DD; }
 .met[aria-current="true"] span.i { color:#5A6788; }
-.met .dot { flex:none; width:10px; height:10px; border-radius:50%; border:2px solid #98B2DD; }
-.met .dot.ok { background:#46A84D; border-color:#46A84D; }
 .addmet { min-height:44px; margin-top:4px; border-radius:10px; border:1.5px dashed #2A4C95; background:none; color:#C1D1EB; font-size:14px; }
 .addmet:hover { color:#fff; border-color:#98B2DD; }
 .asst-main { flex:999 1 520px; min-width:0; display:flex; flex-direction:column; gap:18px; }
@@ -152,9 +150,6 @@ td { padding:14px 16px; vertical-align:top; }
 .annexe input { width:18px; height:18px; margin-top:1px; accent-color:#FC6100; }
 .res-card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; display:flex; flex-direction:column; gap:10px; }
 .res-card .over { font-family:var(--display); font-size:12px; letter-spacing:1.5px; color:var(--navy-2); text-transform:uppercase; }
-.nrow { display:flex; justify-content:space-between; gap:10px; align-items:baseline; border-bottom:1px solid var(--border); padding-bottom:8px; }
-.nrow b { font-family:var(--display); font-size:16px; font-weight:600; }
-.nrow span { font-size:12px; color:var(--muted); text-align:right; }
 .collbox { background:#141B4D; color:#fff; border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:4px; }
 .collbox .l { font-size:12px; color:#98B2DD; }
 .collbox b { font-family:var(--display); font-size:20px; font-weight:600; }
@@ -292,10 +287,7 @@ body.shell-body, body.public-body { background:var(--page); }
 .temp code { font-size:20px; font-weight:700; user-select:all; letter-spacing:.5px; }
 .temp span { font-size:13px; }
 .etat { display:inline-flex; align-items:center; gap:6px; font-size:13px; }
-.etat::before { content:""; width:8px; height:8px; border-radius:50%; }
-.etat.on::before { background:#46A84D; }
 .etat.off { color:#8A2E63; }
-.etat.off::before { background:#B54385; }
 .flash { margin:0 0 18px; }
 .dos-table th { background:var(--bg-row); }
 .dos-table td.cl { white-space:nowrap; }
@@ -510,3 +502,61 @@ body.shell-body, body.public-body { background:var(--page); }
   .qlist { padding:4px 16px; } .qrow { grid-template-columns:40px minmax(0,1fr); } .qrow .seg { grid-column:1 / -1; } .qrow .seg button { flex:1; } .qrow.sub { margin-left:16px; }
 }
 .coll + .coll { margin-top:6px; }
+
+/* ── Import d'une étude des besoins remplie ── */
+.doute { background:var(--bg-soft); border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:12px; outline:none; }
+.doute h3 { font-size:18px; text-transform:none; letter-spacing:0; }
+.doute p { margin:0; font-size:14px; }
+.doute-choix { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; }
+.doute-choix button { text-align:left; background:var(--card); color:var(--text); border:1.5px solid var(--border-strong); border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:4px; }
+.doute-choix button:hover, .doute-choix button:focus-visible { border-color:#FC6100; }
+.doute-choix b { font-size:15px; }
+.doute-choix span { font-size:13px; color:var(--muted); }
+.avis { background:var(--card); border-radius:var(--radius-lg); box-shadow:var(--shadow); padding:20px 24px; margin-bottom:22px; display:flex; gap:20px; justify-content:space-between; align-items:flex-start; }
+.avis h2 { font-size:18px; text-transform:none; letter-spacing:0; }
+.avis ul { margin:10px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:14px; max-width:85ch; }
+.avis ul:empty { display:none; }
+.avis .btn { flex:none; }
+@media (max-width:640px) { .avis { flex-direction:column; } }
+#v-import.import { max-width:860px; }
+#v-import .modes { grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); }
+#fname, #fname-e { text-transform:none; letter-spacing:.3px; overflow-wrap:anywhere; }
+
+/* ── Messages importants (session, conflit, connexion) ── */
+.bandeau { position:sticky; top:12px; z-index:60; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 20px; background:#141B4D; color:#fff; border-radius:14px; padding:14px 18px; margin-bottom:20px; box-shadow:0 14px 36px rgba(20,27,77,.28); font-size:14px; }
+.bandeau > span { flex:1 1 280px; }
+.bandeau > div { display:flex; flex-wrap:wrap; gap:8px; }
+.bandeau > div:empty { display:none; }
+.bandeau .btn { min-height:40px; border-color:transparent; }
+textarea.metname { resize:none; overflow:hidden; display:block; line-height:1.2; }
+#g-nom-err { margin:0; }
+.auth-form a.btn { text-decoration:none; }
+#metiers { position:relative; display:flex; flex-direction:column; gap:6px; max-height:calc(100vh - 190px); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(152,178,221,.5) transparent; }
+#metiers .met { flex:none; }
+@media (min-width:1181px) { .main-content .asst-nav { position:sticky; top:20px; } }
+@media (max-width:1180px) { #metiers { max-height:300px; } }
+.savest:empty { display:none; }
+#g-normes .qn:first-child { border-top:none; padding-top:0; }
+
+/* ── Téléphone ── */
+@media (max-width:980px) {   /* bande unie derrière le bouton du menu : il ne recouvre plus le contenu */
+  .shell-body::before { content:""; position:fixed; top:0; left:0; right:0; height:64px; background:var(--page); z-index:94; }
+  .bandeau { top:72px; }
+  .popsel-panel { z-index:60; }
+}
+@media (max-width:760px) {   /* tableaux : une fiche par ligne, tous les boutons visibles */
+  .dos-table { min-width:0; display:block; }
+  .dos-table thead { display:none; }
+  .dos-table tbody { display:block; }
+  .dos-table tr { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; padding:16px; }
+  .dos-table tr + tr { border-top:1px solid var(--border); }
+  .dos-table td { padding:0; border:none; font-size:13px; color:var(--muted); }
+  .dos-table td.cl { flex:1 1 60%; font-size:16px; color:var(--text); white-space:normal; overflow-wrap:anywhere; }
+  .dos-table td.mail { flex:1 1 100%; overflow-wrap:anywhere; }
+  .dos-table td[data-l]::before { content:attr(data-l) "\00a0: "; }
+  .dos-table td:last-child { flex:1 1 100%; padding-top:8px; }
+  .dos-table .acts { justify-content:flex-start; flex-wrap:wrap; }
+  .dos-table .mini { min-height:40px; }
+}
+@media (max-width:640px) { .input, .metname, #pop-search { font-size:16px; } .metname { font-size:22px; } }   /* sinon l'iPhone zoome à la saisie */
+#client-err { margin:8px 0 0; }

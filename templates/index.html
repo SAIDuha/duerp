@@ -2,6 +2,7 @@
 {% set actif = 'tableau' %}
 {% block title %}Outil EPI{% endblock %}
 {% block content %}
+<div class="bandeau hidden" id="bandeau" role="alert"><span id="bandeau-txt"></span><div id="bandeau-act"></div></div>
 <div class="page-header">
   <div class="ph-text">
     <h1 id="title">Tableau de bord</h1>
@@ -43,10 +44,17 @@
 
   <!-- ── Étape 1 : import ── -->
   <section id="v-import" class="import hidden" aria-labelledby="h-import">
-    <h2 id="h-import" class="sec-title">Le client a-t-il un DUERP ?</h2>
-    <div class="modes" role="group" aria-label="Le client a-t-il un DUERP ?">
-      <button type="button" class="mode" data-mode="duerp" aria-pressed="true"><b>Le client a un DUERP</b><span>On importe le PDF : l'outil en tire les questions à poser, par population.</span></button>
-      <button type="button" class="mode" data-mode="grille" aria-pressed="false"><b>Pas de DUERP</b><span>Le client décrit ses risques par fonction dans la grille de l'étude des besoins.</span></button>
+    <div>
+      <label class="label" for="client-nom">Nom du client</label>
+      <input class="input" id="client-nom" maxlength="120" autocomplete="off" placeholder="Ex. Transports Alsace Services" aria-describedby="client-aide">
+      <p class="err hidden" id="client-err" role="alert">Écris le nom du client pour commencer.</p>
+      <p class="hint hidden" id="client-aide">Tu peux laisser vide : le nom sera repris du PDF.</p>
+    </div>
+    <h2 id="h-import" class="sec-title">Que t'a donné le client ?</h2>
+    <div class="modes" role="group" aria-label="Que t'a donné le client ?">
+      <button type="button" class="mode" data-mode="duerp" aria-pressed="true"><b>Un DUERP</b><span>On importe le PDF : l'outil en tire les questions à poser, par population.</span></button>
+      <button type="button" class="mode" data-mode="etude" aria-pressed="false"><b>Une étude des besoins remplie</b><span>On importe son PDF : la grille des risques et les coordonnées se remplissent toutes seules.</span></button>
+      <button type="button" class="mode" data-mode="grille" aria-pressed="false"><b>Pas de document</b><span>Le client décrit ses risques à l'oral : tu remplis la grille avec lui, métier par métier.</span></button>
     </div>
 
     <div id="imp-duerp" style="display:flex;flex-direction:column;gap:20px">
@@ -70,6 +78,28 @@
       <div class="loader" id="loader"><div class="spin"></div><span>Lecture du DUERP… (quelques secondes)</span></div>
     </div>
 
+    <div id="imp-etude" class="hidden" style="display:flex;flex-direction:column;gap:20px">
+      <p class="muted" style="margin:0">Le PDF doit être rempli à l'ordinateur. Le formulaire NETEXIAL 2021 et l'ancien formulaire Initial 2016 sont reconnus. Tu pourras tout corriger ensuite.</p>
+      <div>
+        <span class="label">Étude des besoins remplie (PDF)</span>
+        <label class="drop" id="drop-e">
+          <input type="file" id="file-e" accept="application/pdf">
+          <b id="fname-e">Choisir un PDF</b>
+          <span id="fhint-e">ou glisser-déposer ici</span>
+        </label>
+      </div>
+      <div><button class="btn btn-accent" id="goEtude" type="button">Lire l'étude</button></div>
+      <div class="loader" id="loader-e"><div class="spin"></div><span>Lecture de l'étude…</span></div>
+      <div class="doute hidden" id="doute" tabindex="-1">
+        <h3>Que veut dire « + » pour ce client ?</h3>
+        <p id="doute-txt"></p>
+        <div class="doute-choix">
+          <button type="button" id="d-ignorer"><b>« + » = pas concerné</b><span></span></button>
+          <button type="button" id="d-garder"><b>« + » = vrai risque mineur</b><span></span></button>
+        </div>
+      </div>
+    </div>
+
     <div id="imp-grille" class="hidden" style="display:flex;flex-direction:column;gap:20px">
       <p class="muted" style="margin:0">Même grille que la page 2 de l'« Étude des besoins client – Process EPI » : une ligne par fonction, l'intensité de chaque risque (+ mineur, +++ majeur) et le risque prépondérant. L'outil en déduit les normes, les collections et remplit le PDF.</p>
       <div><button class="btn btn-accent" id="goGrille" type="button">Remplir la grille des risques</button></div>
@@ -79,10 +109,14 @@
 
   <!-- ── Étape 2 (sans DUERP) : assistant métier par métier ── -->
   <section id="v-grille" class="hidden">
+    <div class="avis hidden" id="avis">
+      <div><h2 id="avis-t"></h2><ul id="avis-l"></ul></div>
+      <button class="btn btn-ghost" id="avis-ok" type="button">C'est vérifié</button>
+    </div>
     <div class="asst">
       <nav class="asst-nav" aria-label="Métiers du client">
         <span class="over">Métiers</span>
-        <div id="metiers" style="display:flex;flex-direction:column;gap:6px"></div>
+        <div id="metiers"></div>
         <button class="addmet" id="addRow" type="button">+ Ajouter un métier</button>
       </nav>
 
@@ -93,7 +127,8 @@
             <button class="linkbtn" id="delRow" type="button">Supprimer ce métier</button>
           </div>
           <label class="hidden" for="g-nom">Nom du métier</label>
-          <input class="metname" id="g-nom" placeholder="Nom du métier (ex. Soudeur)" autocomplete="off">
+          <textarea class="metname" id="g-nom" rows="1" maxlength="80" placeholder="Nom du métier (ex. Soudeur)" autocomplete="off"></textarea>
+          <p class="err hidden" id="g-nom-err" role="alert">Donne un nom à ce métier avant de continuer.</p>
           <p class="muted" style="margin:0">À quoi ce métier est-il exposé ? Pour chaque risque : Non, + (mineur) ou +++ (majeur). S'il y en a plusieurs, marquer le plus important comme prépondérant.</p>
         </div>
         <div id="tiles" style="display:flex;flex-direction:column;gap:14px"></div>
@@ -119,7 +154,7 @@
           <span class="over">Aperçu du PDF · page 2</span>
           <div class="minipdf" aria-hidden="true"><div class="hd"><i></i></div><table id="minipdf"></table></div>
           <span class="muted" style="font-size:13px">La grille du formulaire se remplit au fur et à mesure ; le risque prépondérant y sera entouré.</span>
-          <button class="btn btn-ghost" id="g-toResults" type="button">Voir les normes et le PDF de tous les métiers</button>
+          <button class="btn btn-ghost" id="g-toResults" type="button">Voir les normes et le PDF</button>
         </div>
       </aside>
     </div>
@@ -172,7 +207,7 @@
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn btn-ghost" id="back" type="button">Revenir</button>
         <button class="btn btn-ghost" id="csv" type="button">Exporter en CSV</button>
-        <button class="btn btn-accent" id="pdfTop" type="button">Remplir le PDF ↓</button>
+        <button class="btn btn-accent" id="pdfTop" type="button">Remplir le PDF</button>
       </div>
     </div>
     <p class="muted" style="margin:0">Normes : règles de l'outil commercial NETEXIAL (OUTIL_COMMERCIAL_V4_1), niveau minimum exigé par famille. Collections : tableau récapitulatif des normes par collection (marché textile), celle qui couvre tout avec le moins de protections en plus.</p>
@@ -212,6 +247,7 @@
           <select class="input" name="Synthese_risques"><option value="">—</option><option>Oui</option><option>Non</option></select></label>
         <label class="wide">Détermination du besoin et des risques (à remplir par le client)
           <textarea class="input" name="Besoins_Determination" id="f-determ" maxlength="230"></textarea></label>
+        <input class="hidden" type="text" name="DUERP_presente" tabindex="-1" aria-hidden="true">
         <label class="wide">Accessoires complémentaires<input class="input" name="Accessoires"></label>
       </div>
       <div><button class="btn btn-accent" id="pdf" type="button">Télécharger l'étude des besoins (PDF)</button></div>
@@ -230,30 +266,70 @@ const FAM = {HV:'Visibilité', PG:'Genoux', FROID:'Froid / pluie', SOUDURE:'Soud
 const COURT = {B:'B', C:'C', D:'D', E:'E', F:'F', CL1:'CL1', CL2:'CL2', EN342:'-50 / +5 °C', EN14058:'-5 / +5 °C',
                EN343:'EN 343', ARC:'Arc', STAT:'Statique', CHIM:'Projection liquide', HVO:'O', HVN:'N', GEN:'EN 14404'};
 const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fr = s => String(s ?? '').replace(/« /g, '«\u00a0').replace(/ ([»?!:;])/g, '\u00a0$1');   // espaces insécables
+const esc = s => fr(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let MODE = 'duerp';
 let DATA = null, ANS = [], CUR = 0, showAll = false, LAST = null;   // cas avec DUERP
 let ROWS = [], ANNEXE_ON = new Set(), GCUR = 0;                  // cas sans DUERP
 const ME = {{ {'id': user.id, 'nom': user.nom, 'admin': user.role == 'admin'}|tojson }};
 let STEP = 0, DOSSIER_ID = null, DOSSIER_PROPRIO = null;          // dossier enregistré en cours
+let OP = 0;   // change à chaque changement de dossier : une réponse du serveur arrivée trop tard est ignorée
+const URL_CONNEXION = {{ url_for('login_admin' if user.role == 'admin' else 'login')|tojson }};
+const pl = (n, mot, pluriel) => `${n} ${n > 1 ? (pluriel || mot.replace(/(\S+)/g, '$1s')) : mot}`;   // 1 dossier, 2 dossiers
+
+// ── échanges avec le serveur ──
+class ErreurApi extends Error { constructor(m, statut, data) { super(m); this.statut = statut; this.data = data; } }
+async function api(url, opts = {}) {
+  let r;
+  try { r = await fetch(url, opts); }
+  catch (e) { throw new ErreurApi('Pas de connexion au serveur. Vérifie ta connexion internet et réessaie.', 0); }
+  if (r.status === 401) { sessionExpiree(); throw new ErreurApi('Session expirée : reconnecte-toi.', 401); }
+  const j = await r.json().catch(() => null);
+  if (!r.ok || j === null) throw new ErreurApi(j && j.error || 'Le serveur a rencontré une erreur. Réessaie dans un instant.', r.status, j);
+  return j;
+}
+const enJson = (method, corps, plus) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps), ...plus });
+function bandeau(txt, actions) {   // message en haut de l'écran ; sans texte : masqué
+  $('#bandeau').classList.toggle('hidden', !txt);
+  $('#bandeau-txt').textContent = fr(txt); $('#bandeau-act').innerHTML = '';
+  if (txt) (actions || [['Fermer', () => bandeau()]]).forEach(([lib, f]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost'; b.textContent = lib; b.onclick = f; $('#bandeau-act').append(b);
+  });
+}
+function sessionExpiree() {   // on ne quitte pas la page si un dossier est ouvert : la saisie serait perdue
+  if (!nonEnregistre()) { location.href = URL_CONNEXION; return; }
+  bandeau('Ta session a expiré. Reconnecte-toi dans un nouvel onglet : ton dossier reste ouvert ici et s\'enregistrera tout seul.',
+    [['Se reconnecter', () => window.open(URL_CONNEXION, '_blank')]]);
+}
 
 // ── préférences locales ──
 const keyEl = $('#key');
+const NX = `nx_${ME.id}_`;   // par compte : deux commerciaux peuvent partager un ordinateur
 try { keyEl.value = localStorage.getItem('gkey') || ''; } catch(e) {}
 keyEl.addEventListener('change', () => { try { localStorage.setItem('gkey', keyEl.value); } catch(e) {} });
 document.querySelectorAll('.netexial').forEach(el => {
-  try { el.value = localStorage.getItem('nx_' + el.name) || ''; } catch(e) {}
-  el.addEventListener('change', () => { try { localStorage.setItem('nx_' + el.name, el.value); } catch(e) {} });
+  try { el.value = localStorage.getItem(NX + el.name) || ''; } catch(e) {}
+  el.addEventListener('change', () => { try { localStorage.setItem(NX + el.name, el.value); } catch(e) {} });
 });
 function preremplir() {
   $('#f-date').value = new Date().toLocaleDateString('fr-FR');
-  document.querySelectorAll('.netexial').forEach(el => { try { el.value = localStorage.getItem('nx_' + el.name) || ''; } catch(e) {} });
+  document.querySelectorAll('.netexial').forEach(el => { try { el.value = localStorage.getItem(NX + el.name) || ''; } catch(e) {} });
   const nx = document.querySelector('[name="Netexial_Interlocuteur"]');
   if (nx && !nx.value) nx.value = ME.nom;
 }
 preremplir();
 
 // n : -1 tableau de bord · 0 mes dossiers · 1 import · 2 questions / grille · 3 normes et PDF
+let DEMARRE = false;   // après le premier affichage, chaque écran compte pour le bouton « précédent »
+function adresse(h) {
+  if (location.hash === h) return;
+  const suite = DEMARRE && location.hash && !(location.hash === '#nouveau' && h.startsWith('#dossier-'));
+  history[suite ? 'pushState' : 'replaceState'](null, '', h);
+}
+function majTitre() {   // le nom du client remplace le nom du fichier dès qu'il est connu
+  const soc = $('#dossier').elements.Client_Societe.value.trim();
+  $('#title').textContent = 'Dossier ' + (soc || (MODE === 'duerp' && DATA ? DATA.fichier.replace(/\.pdf$/i, '') : 'sans nom de client'));
+}
 const PRENOM = (ME.nom || '').split(' ')[0];
 function step(n) {
   STEP = n;
@@ -268,12 +344,12 @@ function step(n) {
     $('#meta').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }
   if (n === 0) { $('#title').textContent = 'Mes dossiers'; $('#meta').textContent = 'Chaque dossier est enregistré automatiquement pendant la saisie.'; }
-  if (n === 1) { $('#title').textContent = 'Nouveau dossier'; $('#meta').textContent = 'Avec ou sans DUERP : choisis comment le client décrit ses risques.'; }
+  if (n === 1) { $('#title').textContent = 'Nouveau dossier'; $('#meta').textContent = 'Indique le client, puis le document qu\'il t\'a donné.'; }
   if (horsDossier || n === 1) setSave('');
   document.querySelectorAll('.nav-item[data-nav]').forEach(a => a.classList.toggle('active',
     a.dataset.nav === (n === -1 ? 'tableau' : n === 0 ? 'dossiers' : n === 1 ? 'nouveau' : '')));
   const h = n === -1 ? '#tableau' : n === 0 ? '#dossiers' : n === 1 ? '#nouveau' : (DOSSIER_ID ? '#dossier-' + DOSSIER_ID : location.hash);
-  if (location.hash !== h) history.replaceState(null, '', h);
+  adresse(h);
   const ETAPES = ['', 'Import', MODE === 'grille' ? 'Grille des risques' : 'Questions au client', 'Normes et PDF'];
   if (!horsDossier) $('#etape').innerHTML = `Étape <b>${n} sur 3</b> · ${ETAPES[n]}`;
   if (n === 2 && MODE === 'duerp') $('#flowbar').classList.add('hidden');   // l'étape est déjà dans le bandeau
@@ -286,12 +362,28 @@ function step(n) {
   document.getElementById('main').scrollTo && document.getElementById('main').scrollTo({ top: 0 });
 }
 
+// ── nom du client, demandé dès le départ (c'est le champ « Société » du PDF) ──
+const nomEl = $('#client-nom');
+function nomClient(obligatoire) {   // reporte le nom dans le dossier ; false s'il manque
+  const nom = nomEl.value.trim();
+  $('#client-err').classList.toggle('hidden', !!nom || !obligatoire);
+  if (!nom && obligatoire) { nomEl.focus(); return false; }
+  if (nom) $('#dossier').elements.Client_Societe.value = nom;
+  return true;
+}
+nomEl.addEventListener('input', () => $('#client-err').classList.add('hidden'));
+nomEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $({ duerp: '#go', etude: '#goEtude', grille: '#goGrille' }[MODE]).click(); } });
+
 // ── choix du cas ──
 document.querySelectorAll('.mode').forEach(b => b.onclick = () => {
   MODE = b.dataset.mode;
   document.querySelectorAll('.mode').forEach(x => x.setAttribute('aria-pressed', x === b));
   $('#imp-duerp').classList.toggle('hidden', MODE !== 'duerp');
   $('#imp-grille').classList.toggle('hidden', MODE !== 'grille');
+  $('#imp-etude').classList.toggle('hidden', MODE !== 'etude');
+  $('#client-aide').classList.toggle('hidden', MODE !== 'etude');
+  $('#client-err').classList.add('hidden');
+  $('#doute').classList.add('hidden');
   showErr('');
 });
 
@@ -307,34 +399,82 @@ function showErr(m) { $('#err').textContent = m || ''; $('#err').classList.toggl
 $('#go').onclick = async () => {
   const f = fileEl.files[0];
   showErr('');
+  if (!nomClient(true)) return;
   if (!f) return showErr("Choisis d'abord un PDF.");
   const fd = new FormData(); fd.append('duerp', f); fd.append('api_key', keyEl.value);
+  const op = OP;
   $('#go').disabled = true; $('#loader').classList.add('on');
   try {
-    const r = await fetch('/api/analyse', { method: 'POST', body: fd });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'Erreur');
-    DATA = j;
+    const j = await api('/api/analyse', { method: 'POST', body: fd });
+    if (op !== OP) return;   // l'utilisateur est passé à autre chose pendant l'analyse
+    if (!j.populations.length) throw new Error("Aucune population n'a été trouvée dans ce DUERP.");
+    MODE = 'duerp'; DATA = j; nomClient();   // le nom a pu être corrigé pendant l'analyse
     ANS = j.populations.map(() => Object.fromEntries(QUESTIONS.map(q => [q.id, 'inconnu'])));
     const nbQ = j.populations.reduce((n, p) => n + p.questions.filter(x => x.pertinente).length, 0);
-    $('#title').textContent = 'Dossier ' + j.fichier.replace(/\.pdf$/i, '');
-    $('#meta').textContent = `${j.populations.length} populations · ${nbQ} questions à poser · ${j.nb_lignes} lignes lues` +
+    majTitre();
+    $('#meta').textContent = `${j.fichier} · ${pl(j.populations.length, 'population')} · ${pl(nbQ, 'question')} à poser · ${pl(j.nb_lignes, 'ligne lue')}` +
       (j.mode === 'tableau' ? ' · lecture du tableau (sans IA)' : ' · découpage Gemini vérifié');
     CUR = 0; step(2); renderPop();
-  } catch (e) { showErr(e.message); }
-  $('#go').disabled = false; $('#loader').classList.remove('on');
+  } catch (e) { if (op === OP) showErr(e.message); }
+  finally { $('#go').disabled = false; $('#loader').classList.remove('on'); }
 };
+
+// ── import d'une étude des besoins déjà remplie ──
+let AVIS = null;   // { titre, notes[] } : points à vérifier après import, enregistrés avec le dossier
+const fileE = $('#file-e'), dropE = $('#drop-e');
+function showFileE() { const f = fileE.files[0]; $('#fname-e').textContent = f ? f.name : 'Choisir un PDF'; $('#fhint-e').textContent = f ? (f.size/1024/1024).toFixed(1) + ' Mo' : 'ou glisser-déposer ici'; $('#doute').classList.add('hidden'); showErr(''); }
+fileE.addEventListener('change', showFileE);
+['dragover','dragenter'].forEach(e => dropE.addEventListener(e, ev => { ev.preventDefault(); dropE.classList.add('over'); }));
+['dragleave','drop'].forEach(e => dropE.addEventListener(e, ev => { ev.preventDefault(); dropE.classList.remove('over'); }));
+dropE.addEventListener('drop', ev => { if (ev.dataTransfer.files.length) { fileE.files = ev.dataTransfer.files; showFileE(); } });
+
+$('#goEtude').onclick = async () => {
+  const f = fileE.files[0];
+  showErr(''); $('#doute').classList.add('hidden');
+  if (!f) return showErr("Choisis d'abord un PDF.");
+  const fd = new FormData(); fd.append('etude', f);
+  const op = OP;
+  $('#goEtude').disabled = true; $('#loader-e').classList.add('on');
+  try {
+    const j = await api('/api/importer-etude', { method: 'POST', body: fd });
+    if (op !== OP || MODE !== 'etude') return;   // l'utilisateur est passé à autre chose pendant la lecture
+    if (!j.doute) return chargerEtude(j, j.tout);
+    $('#doute-txt').textContent = fr(`Il a mis « + » dans ${j.doute.plus} cases, presque partout. L'outil ne peut pas savoir si ce sont de vrais risques : demande-lui.`);
+    $('#d-ignorer span').textContent = fr(`On garde seulement « ++ » et « +++ » : ${j.doute.sans_plus.nb} risques retenus.` +
+      (j.doute.n_partout ? ' Le « N » de la visibilité, coché partout, est lu comme « non ».' : ''));
+    $('#d-garder span').textContent = fr(`On garde tout : ${j.tout.nb} risques retenus, donc beaucoup plus de normes exigées.`);
+    $('#d-ignorer').onclick = () => chargerEtude(j, j.doute.sans_plus);
+    $('#d-garder').onclick = () => chargerEtude(j, j.tout);
+    $('#doute').classList.remove('hidden'); $('#doute').focus();
+  } catch (e) { if (op === OP) showErr(e.message); }
+  finally { $('#goEtude').disabled = false; $('#loader-e').classList.remove('on'); }
+};
+function chargerEtude(j, v) {
+  MODE = 'grille'; ROWS = v.rows; ANNEXE_ON = new Set(j.annexe); GCUR = 0; PLUS = false;
+  Object.entries(j.infos).forEach(([k, x]) => { const el = $('#dossier').elements[k]; if (el) el.value = x; });
+  nomClient();   // s'il a été écrit, il passe avant celui du PDF
+  AVIS = { titre: `${pl(j.nb_metiers, 'métier importé')} (${j.version})`, notes: v.notes };
+  majTitre();
+  $('#meta').textContent = `Étude des besoins importée · ${j.fichier}`;
+  step(2); renderGrille(); refreshAll();
+}
+function renderAvis() {
+  $('#avis').classList.toggle('hidden', !AVIS);
+  if (!AVIS) return;
+  $('#avis-t').textContent = AVIS.titre + (AVIS.notes.length ? ' : à vérifier avec le client' : '');
+  $('#avis-l').innerHTML = AVIS.notes.map(n => `<li>${esc(n)}</li>`).join('');
+}
+$('#avis-ok').onclick = () => { AVIS = null; renderAvis(); scheduleSave(); };
 
 // ── questions (avec DUERP) ──
 const qinfo = (pi, id) => DATA.populations[pi].questions.find(x => x.id === id);
-function visible(pi, q) {
+function visible(pi, q) {   // une question déjà répondue reste toujours visible : sa réponse compte
   if (q.gate) return ANS[pi][q.gate] === 'oui';
-  return qinfo(pi, q.id).pertinente || showAll;
+  return qinfo(pi, q.id).pertinente || showAll || ANS[pi][q.id] !== 'inconnu';
 }
 function progress(pi) {
-  const vis = QUESTIONS.filter(q => visible(pi, q) && (q.gate || qinfo(pi, q.id).pertinente || showAll));
-  const done = vis.filter(q => ANS[pi][q.id] !== 'inconnu').length;
-  return { total: vis.length, done };
+  const vis = QUESTIONS.filter(q => visible(pi, q));
+  return { total: vis.length, done: vis.filter(q => ANS[pi][q.id] !== 'inconnu').length };
 }
 
 // ── liste déroulante des populations (prévue pour des dizaines de populations) ──
@@ -345,7 +485,7 @@ function renderSelecteur() {
   const prs = DATA.populations.map((_, i) => progress(i)), nb = prs.length, fin = prs.filter(finie).length, pr = prs[CUR];
   $('#pop-rang').textContent = `Population ${CUR + 1} sur ${nb}`;
   $('#pop-name').textContent = DATA.populations[CUR].population;
-  $('#pop-count').textContent = pr.total ? `${pr.done} / ${pr.total} répondue${pr.done > 1 ? 's' : ''}` : 'Rien à demander';
+  $('#pop-count').textContent = pr.total ? `${pl(pr.done, 'réponse')} sur ${pr.total}` : 'Rien à demander';
   $('#pop-avance').textContent = `${fin} / ${nb} population${nb > 1 ? 's terminées' : ' terminée'}`;
   $('#pop-bar').style.width = (nb ? 100 * fin / nb : 0) + '%';
   $('#pop-filtres').innerHTML = [['toutes', 'Toutes', nb], ['afaire', 'À traiter', nb - fin], ['finies', 'Terminées', fin]]
@@ -375,7 +515,7 @@ function proofHtml(g) {
   const one = pr => `<q>${esc(pr.texte)}</q>${pr.page ? ' · p. ' + pr.page : ''}<span class="chip">${esc(pr.mot)}</span>${pr.commune ? '<span class="chip commun">commun</span>' : ''}`;
   const more = g.nb_preuves - 1;
   return `<div class="proof">${one(g.preuves[0])}` +
-    (more > 0 ? ` <details class="more"><summary>+${more} autre(s)</summary><ul>${g.preuves.slice(1).map(x => `<li>${one(x)}</li>`).join('')}${more > g.preuves.length - 1 ? '<li>…</li>' : ''}</ul></details>` : '') + `</div>`;
+    (more > 0 ? ` <details class="more"><summary>+ ${pl(more, 'autre')}</summary><ul>${g.preuves.slice(1).map(x => `<li>${one(x)}</li>`).join('')}${more > g.preuves.length - 1 ? '<li>…</li>' : ''}</ul></details>` : '') + `</div>`;
 }
 
 function seg(pi, id) {
@@ -388,7 +528,7 @@ function seg(pi, id) {
 function renderPop() {
   const pi = CUR, p = DATA.populations[pi];
   renderSelecteur();
-  $('#pop-meta').textContent = `${p.nb_lignes} ligne(s) du DUERP` + (p.nb_lignes_communes ? ` + ${p.nb_lignes_communes} commune(s) à toutes les unités` : '');
+  $('#pop-meta').textContent = `${pl(p.nb_lignes, 'ligne')} du DUERP` + (p.nb_lignes_communes ? ` + ${pl(p.nb_lignes_communes, 'commune')} à toutes les unités` : '');
   $('#toggleAll').textContent = showAll ? 'Masquer les questions non signalées par le DUERP' : 'Afficher aussi les questions non signalées par le DUERP';
 
   let rows = '', lastProof = '';
@@ -444,7 +584,7 @@ $('#toResults').onclick = () => showResults();
 
 function reponses(pi) {
   const r = {};
-  QUESTIONS.forEach(q => { r[q.id] = (visible(pi, q) && (q.gate || qinfo(pi, q.id).pertinente || showAll)) ? ANS[pi][q.id] : 'non'; });
+  QUESTIONS.forEach(q => { r[q.id] = visible(pi, q) ? ANS[pi][q.id] : 'non'; });
   return r;
 }
 
@@ -460,10 +600,11 @@ function corps(indices) {
            populations: idx.map(i => ({ population: DATA.populations[i].population, reponses: reponses(i) })) };
 }
 async function normes(indices) {
-  const r = await fetch('/api/normes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps(indices)) });
-  return r.json();
+  return api('/api/normes', enJson('POST', corps(indices)));
 }
 
+// la famille est déjà écrite au-dessus : « EN 343 (intempéries) » devient « EN 343 »
+const court = l => l.replace(/ \((électrostatique|arc électrique|intempéries|chimique)\)/, '');
 const normesHtml = res => res.normes.length
   ? res.normes.map(n => `<div class="n"><b>${esc(n.label)}</b><span>${esc(n.famille)} · ${esc(n.niveau)}</span></div>`).join('<hr>')
   : '<span class="rest">Aucune norme pour l\'instant.</span>';
@@ -476,17 +617,24 @@ const alertesDe = res => res.alertes.concat(res.collections.alertes);
 let synthSeq = 0;
 async function updateSynth() {
   const seq = ++synthSeq, pi = CUR;
-  const [res] = await normes([pi]);
+  let res;
+  try { [res] = await normes([pi]); }
+  catch (e) {
+    if (seq !== synthSeq) return;
+    $('#synth-list').innerHTML = `<p class="qn-vide">${esc(e.message)}</p>`; $('#alerts').innerHTML = '';
+    if (e.statut !== 401) setTimeout(() => { if (seq === synthSeq) updateSynth(); }, 5000);
+    return;
+  }
   if (seq !== synthSeq) return;
   const lettres = n => [...new Set((n.pourquoi.join(' ').match(/\b[A-Z]{1,2}(?= oui)/g) || []).filter(x => ANS[pi][x] === 'oui'))];
   $('#synth-list').innerHTML = (res.normes.length ? res.normes.map(n => {
       const l = lettres(n);
-      return `<div class="qn"><small>${esc(n.famille)}</small><b>${esc(n.label)}</b>` +
+      return `<div class="qn"><small>${esc(n.famille)}</small><b>${esc(court(n.label))}</b>` +
         (l.length ? `<small>vient de${l.length > 1 ? 's questions' : ' la question'} ${l.join(', ')}</small>` : '') + '</div>';
     }).join('') : '<p class="qn-vide">Aucune norme pour l\'instant. Elles s\'ajoutent ici à chaque « Oui ».</p>') +
     (res.collections.propositions.length ? `<div class="qn"><small>Collection préconisée</small>${collHtml(res.collections)}</div>` : '');
   const sans = QUESTIONS.filter(q => visible(pi, q) && ANS[pi][q.id] === 'inconnu').map(q => q.id);
-  $('#synth-rest').textContent = sans.length ? `Sans réponse, compté comme « non » : ${sans.join(', ')}.` : 'Toutes les questions ont une réponse.';
+  $('#synth-rest').textContent = fr(sans.length ? `Sans réponse, compté comme « non » : ${sans.join(', ')}.` : 'Toutes les questions ont une réponse.');
   $('#alerts').innerHTML = alertesDe(res).filter(a => !a.startsWith('Questions sans réponse')).map(a => `<p class="alert">${esc(a)}</p>`).join('');
 }
 
@@ -516,28 +664,34 @@ let PLUS = false;   // afficher les familles repliées
 const EXCLUS = { HVO: 'HVN', HVN: 'HVO', CL1: 'CL2', CL2: 'CL1' };   // une seule des deux
 const newRow = () => ({ population: '', grille: {}, preponderant: '' });
 const nomDe = (r, i) => r.population.trim() || `Métier ${i + 1}`;
-let GRES = [];   // résultats par métier (normes + collection)
+let GRES = [], ERR_CALC = '';   // résultats par métier (normes + collection), ou message si le calcul a échoué
+function ajusterNom() { const t = $('#g-nom'); t.style.height = 'auto'; if (t.scrollHeight) t.style.height = t.scrollHeight + 'px'; }   // nom long : plusieurs lignes
+window.addEventListener('resize', ajusterNom);
 
 $('#goGrille').onclick = () => {
+  if (!nomClient(true)) return;
   if (!ROWS.length) ROWS = [newRow()];
-  $('#title').textContent = 'Dossier sans DUERP';
+  majTitre();
   $('#meta').textContent = 'Risques décrits par le client, métier par métier';
   GCUR = 0; step(2); renderGrille(); refreshAll();
   setTimeout(() => $('#g-nom').focus(), 0);
 };
 
 function renderGrille() {
+  renderAvis();
   const r = ROWS[GCUR];
   // métiers (colonne de gauche)
   $('#metiers').innerHTML = ROWS.map((x, i) => {
     const n = Object.keys(x.grille).length, res = GRES[i];
     const col = res && res.collections.propositions.length ? ' · ' + res.collections.propositions[0].collections.join(' + ') : '';
-    const info = n ? `${n} risque(s)${col}` : (x.population.trim() ? 'Aucun risque' : 'À remplir');
-    return `<button type="button" class="met" data-met="${i}" aria-current="${i === GCUR}"><span><b>${esc(nomDe(x, i))}</b><span class="i">${esc(info)}</span></span><span class="dot ${x.population.trim() ? 'ok' : ''}"></span></button>`;
+    const info = n ? `${pl(n, 'risque')}${col}` : (x.population.trim() ? 'Aucun risque' : 'À remplir');
+    return `<button type="button" class="met" data-met="${i}" aria-current="${i === GCUR}"><span><b>${esc(nomDe(x, i))}</b><span class="i">${esc(info)}</span></span></button>`;
   }).join('');
   // en-tête du métier
   $('#g-kicker').textContent = `Métier ${GCUR + 1} sur ${ROWS.length}`;
   if (document.activeElement !== $('#g-nom')) $('#g-nom').value = r.population;
+  ajusterNom();
+  if (r.population.trim()) $('#g-nom-err').classList.add('hidden');
   $('#delRow').classList.toggle('hidden', ROWS.length < 2);
   // tuiles
   const actifs = Object.keys(r.grille);
@@ -587,9 +741,9 @@ function renderMini() {   // miniature de la grille de la page 2 du PDF
 
 function renderResultat() {
   const res = GRES[GCUR];
-  if (!res) { $('#g-normes').innerHTML = '<span class="muted">Calcul…</span>'; $('#g-coll').innerHTML = ''; $('#g-alerts').innerHTML = ''; return; }
+  if (!res) { $('#g-normes').innerHTML = `<span class="muted">${esc(ERR_CALC || 'Calcul…')}</span>`; $('#g-coll').innerHTML = ''; $('#g-alerts').innerHTML = ''; return; }
   $('#g-normes').innerHTML = res.normes.length
-    ? res.normes.map(n => `<div class="nrow"><b>${esc(n.label)}</b><span>${esc(n.famille)}</span></div>`).join('')
+    ? res.normes.map(n => `<div class="qn"><small>${esc(n.famille)}</small><b>${esc(court(n.label))}</b></div>`).join('')
     : '<span class="muted">Aucune norme pour l\'instant : pas d\'EPI requis.</span>';
   const p = res.collections.propositions;
   $('#g-coll').innerHTML = p.length ? `<div class="collbox"><span class="l">Collection préconisée</span><b>${esc(p.map(x => x.collections.join(' + ')).join(' ou '))}</b>` +
@@ -600,11 +754,17 @@ function renderResultat() {
 let gSeq = 0;
 async function refreshAll() {   // normes + collections de tous les métiers (une seule requête)
   const seq = ++gSeq;
-  const res = await normes();
-  if (seq !== gSeq) return;
-  GRES = res; renderGrille();
+  try {
+    const res = await normes();
+    if (seq !== gSeq) return;
+    GRES = res; ERR_CALC = '';
+  } catch (e) {   // surtout ne pas laisser affichées des normes qui ne correspondent plus à la saisie
+    if (seq !== gSeq) return;
+    GRES = []; ERR_CALC = e.message;
+    if (e.statut !== 401) setTimeout(() => { if (seq === gSeq) refreshAll(); }, 5000);
+  }
+  renderGrille();
 }
-const updateGSynth = refreshAll;
 
 $('#tiles').addEventListener('click', e => {
   const r = ROWS[GCUR];
@@ -620,24 +780,38 @@ $('#tiles').addEventListener('click', e => {
   const nb = document.querySelector(`button[data-k="${k}"][data-v="${v}"]`); if (nb) nb.focus();
 });
 $('#moreFam').onclick = () => { PLUS = !PLUS; renderGrille(); };
-$('#g-nom').addEventListener('input', e => { ROWS[GCUR].population = e.target.value; renderGrille(); });
+$('#g-nom').addEventListener('input', e => {
+  if (/\n/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*\n\s*/g, ' ');
+  ROWS[GCUR].population = e.target.value; renderGrille(); });
+$('#g-nom').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
 $('#g-nom').addEventListener('change', () => refreshAll());
-$('#metiers').addEventListener('click', e => { const b = e.target.closest('[data-met]'); if (b) { GCUR = +b.dataset.met; renderGrille(); } });
+$('#metiers').addEventListener('click', e => { const b = e.target.closest('[data-met]'); if (b) { GCUR = +b.dataset.met; renderGrille(); montrerMetier(); } });
 $('#annexe').addEventListener('change', e => { const k = e.target.dataset.annexe; if (!k) return; e.target.checked ? ANNEXE_ON.add(k) : ANNEXE_ON.delete(k); refreshAll(); });
-$('#addRow').onclick = () => { ROWS.push(newRow()); GCUR = ROWS.length - 1; renderGrille(); refreshAll(); $('#g-nom').focus(); window.scrollTo({ top: 0 }); };
-$('#delRow').onclick = () => { if (ROWS.length < 2) return; ROWS.splice(GCUR, 1); GCUR = Math.max(0, GCUR - 1); renderGrille(); refreshAll(); };
-$('#g-prev').onclick = () => { if (GCUR > 0) { GCUR--; renderGrille(); window.scrollTo({ top: 0 }); } };
+$('#addRow').onclick = () => { ROWS.push(newRow()); GCUR = ROWS.length - 1; renderGrille(); montrerMetier(); refreshAll(); $('#g-nom').focus(); window.scrollTo({ top: 0 }); };
+function montrerMetier() {   // garde le métier ouvert visible dans la colonne de gauche (longues listes)
+  const l = $('#metiers'), b = l.querySelector('[aria-current="true"]');
+  if (b && l.scrollHeight > l.clientHeight) l.scrollTop = b.offsetTop - l.clientHeight / 2;
+}
+$('#delRow').onclick = () => { if (ROWS.length < 2) return;
+  if (Object.keys(ROWS[GCUR].grille).length && !confirm(`Supprimer le métier « ${nomDe(ROWS[GCUR], GCUR)} » et ses risques ?`)) return;
+  ROWS.splice(GCUR, 1); GRES.splice(GCUR, 1); GCUR = Math.max(0, GCUR - 1); renderGrille(); refreshAll(); };
+$('#g-prev').onclick = () => { if (GCUR > 0) { GCUR--; renderGrille(); montrerMetier(); window.scrollTo({ top: 0 }); } };
 function versResultats() {
   const vides = ROWS.map((r, i) => r.population.trim() ? -1 : i).filter(i => i >= 0);
-  if (vides.length) { GCUR = vides[0]; renderGrille(); $('#g-alerts').innerHTML = `<p class="alert">Donne un nom à chaque métier avant de continuer.</p>`; $('#g-nom').focus(); return; }
+  if (vides.length) { GCUR = vides[0]; renderGrille(); montrerMetier(); $('#g-nom-err').classList.remove('hidden'); $('#g-nom').focus(); window.scrollTo({ top: 0 }); return; }
   showResults();
 }
-$('#g-next').onclick = () => { if (GCUR < ROWS.length - 1) { GCUR++; renderGrille(); window.scrollTo({ top: 0 }); $('#g-nom').focus(); } else versResultats(); };
+$('#g-next').onclick = () => { if (GCUR < ROWS.length - 1) { GCUR++; renderGrille(); montrerMetier(); window.scrollTo({ top: 0 }); $('#g-nom').focus(); } else versResultats(); };
 $('#g-toResults').onclick = versResultats;
 
 // ── résultats ──
 async function showResults() {
-  LAST = await normes();
+  const op = OP;
+  let res;
+  try { res = await normes(); }
+  catch (e) { if (op === OP && e.statut !== 401) bandeau(e.message, [['Réessayer', () => { bandeau(); showResults(); }]]); return; }
+  if (op !== OP) return;
+  LAST = res;
   $('#results').innerHTML = LAST.map(p => `<article class="res-pop">
       <h2>${esc(p.population)}</h2>
       ${p.normes.length ? `<div class="norm-grid">${p.normes.map(n => `<div class="norm"><span class="f">${esc(n.famille)}</span><b>${esc(n.label)}</b><span>${esc(n.niveau)}${n.aussi && n.aussi.length ? ' · conviennent aussi : ' + esc(n.aussi.join(', ')) : ''}</span><span>${esc(n.pourquoi.join(' ; '))}</span></div>`).join('')}</div>`
@@ -658,32 +832,39 @@ $('#csv').onclick = () => {
     if (!p.normes.length) rows.push([p.population, '', 'Aucune', '', '', '']);
     p.normes.forEach(n => rows.push([p.population, n.famille || '', n.label, (n.aussi || []).join(', '), n.pourquoi.join(' ; '), col]));
   });
-  const t = rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\n');
+  const t = rows.map(r => r.map(c => '"' + String(c).replace(/^(?=[=+\-@])/, "'").replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' }));
-  a.download = 'normes_' + (MODE === 'duerp' ? DATA.fichier.replace(/\.pdf$/i, '') : 'sans_duerp') + '.csv'; a.click();
+  a.download = 'Normes ' + $('#title').textContent.replace(/^Dossier /, '').replace(/[\\/:*?"<>|]+/g, ' ') + '.csv'; a.click();
 };
 
 async function telechargerPdf() {
   const err = $('#pdf-err'); err.classList.add('hidden');
   const infos = Object.fromEntries([...new FormData($('#dossier')).entries()].map(([k, v]) => [k, String(v).trim()]));
-  const btns = [$('#pdf'), $('#pdfTop')]; btns.forEach(b => b.disabled = true);
+  const btns = [$('#pdf'), $('#pdfTop')]; btns.forEach(b => b.disabled = true); $('#pdf').textContent = 'Création du PDF…';
   try {
     await flushSave();
-    const r = await fetch('/api/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...corps(), infos, dossier_id: DOSSIER_ID }) });
-    if (r.status === 401) { location.href = '/login'; return; }
+    const r = await fetch('/api/pdf', enJson('POST', { ...corps(), infos, dossier_id: DOSSIER_ID }))
+      .catch(() => { throw new Error('Pas de connexion au serveur. Vérifie ta connexion internet et réessaie.'); });
+    if (r.status === 401) { sessionExpiree(); throw new Error('Session expirée : reconnecte-toi, puis recommence.'); }
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Erreur lors de la création du PDF'); }
     const nom = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await r.blob()); a.download = nom ? nom[1] : 'Etude_besoins_EPI.pdf'; a.click();
   } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
-  btns.forEach(b => b.disabled = false);
+  btns.forEach(b => b.disabled = false); $('#pdf').textContent = "Télécharger l'étude des besoins (PDF)";
 }
+$('#dossier').elements.Client_Societe.addEventListener('input', majTitre);
 $('#pdf').onclick = telechargerPdf;
 $('#pdfTop').onclick = () => { $('#dossier').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('[name="Client_Societe"]').focus(), 400); };
 
 // ══════════════ dossiers enregistrés et sauvegarde automatique ══════════════
 let SAVED_JSON = '', saveTimer = null, saving = false, saveAgain = false;
+let VERSION = 0;         // numéro d'enregistrement connu : le serveur refuse d'écraser une version plus récente
+let CLE = '';            // identifiant du nouveau dossier, pour ne jamais le créer deux fois
+const ENVOIS = new Set();   // contenus déjà envoyés (peut-être arrivés même si la réponse s'est perdue)
+let CONFLIT = false, COPIE = false;
+const BROUILLON = id => `brouillon_${ME.id}_${id}`;   // dernière saisie gardée dans le navigateur si la page se ferme avant l'enregistrement
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const heure = iso => iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
 const dateFr = iso => {
@@ -698,7 +879,7 @@ function infosForm() { return Object.fromEntries([...new FormData($('#dossier'))
 function getEtat() {
   return { v: 1, mode: MODE, step: Math.max(STEP, 2),
     data: MODE === 'duerp' ? DATA : null, ans: MODE === 'duerp' ? ANS : null, showAll, cur: CUR,
-    rows: MODE === 'grille' ? ROWS : null, annexe: [...ANNEXE_ON], gcur: GCUR, plus: PLUS,
+    rows: MODE === 'grille' ? ROWS : null, annexe: [...ANNEXE_ON], gcur: GCUR, plus: PLUS, avis: AVIS, ...(COPIE ? { copie: true } : {}),
     infos: infosForm() };
 }
 function aSauver() {   // rien à enregistrer tant que le dossier est vide
@@ -712,39 +893,77 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(sauver, 900);
 }
+const nonEnregistre = () => aSauver() && (CONFLIT || !DOSSIER_ID || JSON.stringify(getEtat()) !== SAVED_JSON);
 async function sauver() {
-  if (!aSauver()) return;
+  clearTimeout(saveTimer);
+  if (!aSauver() || CONFLIT) return;
   if (saving) { saveAgain = true; return; }
-  const etat = getEtat(), js = JSON.stringify(etat);
-  if (DOSSIER_ID && js === SAVED_JSON) return;
-  saving = true; setSave('Enregistrement…');
+  const etat = getEtat(), js = JSON.stringify(etat), op = OP;
+  if (DOSSIER_ID && js === SAVED_JSON) { if (ALERTE_SAUV) { ALERTE_SAUV = false; bandeau(); setSave('Enregistré'); } return; }
+  saving = true; ENVOIS.add(js); setSave('Enregistrement…');
   try {
-    const r = await fetch(DOSSIER_ID ? `/api/dossiers/${DOSSIER_ID}` : '/api/dossiers', {
-      method: DOSSIER_ID ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ etat }) });
-    if (r.status === 401) { location.href = '/login'; return; }
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'Erreur');
-    DOSSIER_ID = j.id; SAVED_JSON = js;
-    if (STEP >= 2 && location.hash !== '#dossier-' + j.id) history.replaceState(null, '', '#dossier-' + j.id);
-    setSave('Enregistré à ' + heure(j.modifie_le), 'ok');
+    const delai = AbortSignal.timeout ? { signal: AbortSignal.timeout(25000) } : {};
+    const j = DOSSIER_ID ? await api(`/api/dossiers/${DOSSIER_ID}`, enJson('PUT', { etat, version: VERSION }, delai))
+      : await api('/api/dossiers', enJson('POST', { etat, cle: CLE }, delai));
+    if (op !== OP) return;
+    DOSSIER_ID = j.id; VERSION = j.version; SAVED_JSON = js;
+    if (STEP >= 2) adresse('#dossier-' + j.id);
+    setSave('Enregistré à ' + heure(j.modifie_le));
+    if (ALERTE_SAUV) { ALERTE_SAUV = false; bandeau(); }
   } catch (e) {
-    setSave('Non enregistré · nouvel essai…', 'err');
-    clearTimeout(saveTimer); saveTimer = setTimeout(sauver, 5000);
+    if (op !== OP) return;
+    echecSauvegarde(e);
   } finally {
     saving = false;
     if (saveAgain) { saveAgain = false; scheduleSave(); }
   }
 }
+let ALERTE_SAUV = false;   // un message d'échec est affiché : à retirer dès que l'enregistrement repasse
+function echecSauvegarde(e) {
+  setSave('Non enregistré', 'err');
+  if (e.statut === 409) {
+    const la = JSON.stringify(e.data.etat);
+    if (ENVOIS.has(la) || la === SAVED_JSON) {   // c'était notre propre envoi, dont la réponse s'était perdue
+      VERSION = e.data.version; SAVED_JSON = la; setSave('Enregistré'); saveAgain = true; return;
+    }
+    CONFLIT = true;
+    const id = DOSSIER_ID, v = e.data.version;
+    bandeau(`Ce dossier a été modifié ailleurs à ${heure(e.data.modifie_le)} (autre onglet ou autre personne). Quelle version garder ?`, [
+      ['Reprendre celle enregistrée', () => { CONFLIT = false; bandeau(); ouvrirDossier(id); }],
+      ['Garder la mienne', () => { CONFLIT = false; VERSION = v; bandeau(); sauver(); }]]);
+    return;
+  }
+  if (e.statut === 404) {
+    CONFLIT = true;
+    bandeau('Ce dossier a été supprimé entre-temps.', [
+      ['Le recréer avec ma saisie', () => { CONFLIT = false; DOSSIER_ID = null; CLE = nouvelleCle(); bandeau(); sauver(); }],
+      ['Revenir à mes dossiers', () => { resetEtat(); step(0); chargerDossiers(); }]]);
+    return;
+  }
+  ALERTE_SAUV = true;
+  if (e.statut !== 401) bandeau(e.message.replace(' et réessaie', '') + ' Garde cette page ouverte : l\'enregistrement repartira tout seul.', []);
+  saveTimer = setTimeout(sauver, 5000);
+}
+const nouvelleCle = () => Date.now().toString(36) + '-' + [...Array(3)].map(() => Math.random().toString(36).slice(2, 10)).join('');
 async function flushSave() {
   clearTimeout(saveTimer);
   while (saving) await sleep(80);
-  await sauver();
+  if (nonEnregistre()) await sauver();
 }
-window.addEventListener('beforeunload', () => {   // dernière modif non encore partie
-  if (!DOSSIER_ID || !aSauver()) return;
-  const js = JSON.stringify(getEtat());
-  if (js !== SAVED_JSON) fetch(`/api/dossiers/${DOSSIER_ID}`, { method: 'PUT', keepalive: true,
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ etat: JSON.parse(js) }) });
+async function quitterDossier() {   // false = l'utilisateur préfère rester (saisie non enregistrée)
+  await flushSave();
+  return !nonEnregistre() || confirm("Tes dernières modifications ne sont pas enregistrées. Quitter ce dossier quand même ?");
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) sauver(); });   // onglet ou téléphone mis de côté
+window.addEventListener('beforeunload', ev => {   // page fermée avant le dernier enregistrement
+  if (!nonEnregistre()) return;
+  const etat = getEtat(), js = JSON.stringify(etat);
+  if (CONFLIT) { ev.preventDefault(); return; }
+  let garde = false;
+  if (DOSSIER_ID) try { localStorage.setItem(BROUILLON(DOSSIER_ID), JSON.stringify({ version: VERSION, etat })); garde = true; } catch (e) {}
+  const opts = DOSSIER_ID ? enJson('PUT', { etat, version: VERSION }, { keepalive: true }) : enJson('POST', { etat, cle: CLE }, { keepalive: true });
+  if (new Blob([opts.body]).size < 60000 && navigator.onLine) { fetch(DOSSIER_ID ? `/api/dossiers/${DOSSIER_ID}` : '/api/dossiers', opts).catch(() => {}); garde = true; }
+  if (!garde) ev.preventDefault();   // le navigateur demande confirmation
 });
 
 // chaque affichage d'écran déclenche une sauvegarde (rien n'est envoyé si rien n'a changé)
@@ -756,14 +975,17 @@ $('#dossier').addEventListener('change', scheduleSave);
 
 function resetEtat() {
   clearTimeout(saveTimer);
+  OP++; synthSeq++; gSeq++; GRES = []; ERR_CALC = ''; saveAgain = false;
+  VERSION = 0; CLE = nouvelleCle(); ENVOIS.clear(); CONFLIT = false; COPIE = false; ALERTE_SAUV = false; bandeau();
   MODE = 'duerp'; DATA = null; ANS = []; CUR = 0; showAll = false; LAST = null;
-  ROWS = []; ANNEXE_ON = new Set(); GCUR = 0; PLUS = false;
+  ROWS = []; ANNEXE_ON = new Set(); GCUR = 0; PLUS = false; AVIS = null;
   DOSSIER_ID = null; DOSSIER_PROPRIO = null; SAVED_JSON = '';
   $('#dossier').reset(); preremplir();
   $('#f-determ').placeholder = '';
-  fileEl.value = ''; showFile(); showErr('');
+  fileEl.value = ''; showFile(); fileE.value = ''; showFileE(); showErr('');
+  nomEl.value = ''; $('#client-err').classList.add('hidden'); $('#client-aide').classList.add('hidden');
   document.querySelectorAll('.mode').forEach(x => x.setAttribute('aria-pressed', x.dataset.mode === 'duerp'));
-  $('#imp-duerp').classList.remove('hidden'); $('#imp-grille').classList.add('hidden');
+  $('#imp-duerp').classList.remove('hidden'); $('#imp-grille').classList.add('hidden'); $('#imp-etude').classList.add('hidden');
 }
 
 // ── liste ──
@@ -772,17 +994,15 @@ async function chargerDossiers() {
   const tous = $('#d-tous') && $('#d-tous').checked;
   $('#d-box').innerHTML = '<div class="vide">Chargement…</div>';
   try {
-    const r = await fetch('/api/dossiers' + (tous ? '?tous=1' : ''));
-    if (r.status === 401) { location.href = '/login'; return; }
-    DOSSIERS = await r.json();
-  } catch (e) { $('#d-box').innerHTML = '<div class="vide">Impossible de charger les dossiers.</div>'; return; }
+    DOSSIERS = await api('/api/dossiers' + (tous ? '?tous=1' : ''));
+  } catch (e) { $('#d-box').innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
   afficherDossiers();
 }
 function afficherDossiers() {
   const tous = $('#d-tous') && $('#d-tous').checked;
-  const q = $('#d-search').value.trim().toLowerCase();
-  const liste = DOSSIERS.filter(d => !q || (d.client || '').toLowerCase().includes(q) || (d.commercial || '').toLowerCase().includes(q));
-  $('#d-count').textContent = `${liste.length} dossier(s)`;
+  const q = sansAccent($('#d-search').value.trim());
+  const liste = DOSSIERS.filter(d => !q || sansAccent(d.client || 'Client sans nom').includes(q) || (tous && sansAccent(d.commercial).includes(q)));
+  $('#d-count').textContent = pl(liste.length, 'dossier');
   if (!DOSSIERS.length) {
     $('#d-box').innerHTML = `<div class="vide"><b style="font-size:16px;color:var(--text)">Aucun dossier pour l'instant</b>Crée ton premier dossier client : avec ou sans DUERP.</div>`;
     return;
@@ -794,9 +1014,9 @@ function afficherDossiers() {
     liste.map(d => `<tr>
       <td class="cl">${esc(d.client || 'Client sans nom')}</td>
       <td><span class="typ ${d.mode === 'grille' ? 'g' : ''}">${d.mode === 'grille' ? 'Sans DUERP' : 'Avec DUERP'}</span></td>
-      <td>${d.nb_metiers}</td>${tous ? `<td>${esc(d.commercial)}</td>` : ''}
-      <td>${esc(dateFr(d.modifie_le))}</td>
-      <td>${d.pdf_le ? esc(dateFr(d.pdf_le)) : '<span class="muted">—</span>'}</td>
+      <td data-l="Métiers">${d.nb_metiers}</td>${tous ? `<td data-l="Commercial">${esc(d.commercial)}</td>` : ''}
+      <td data-l="Modifié">${esc(dateFr(d.modifie_le))}</td>
+      <td data-l="PDF">${d.pdf_le ? esc(dateFr(d.pdf_le)) : '<span class="muted">—</span>'}</td>
       <td><div class="acts">
         <button class="mini" type="button" data-open="${d.id}">Ouvrir</button>
         <button class="mini" type="button" data-dup="${d.id}">Dupliquer</button>
@@ -810,60 +1030,76 @@ $('#d-box').addEventListener('click', async e => {
   if (b.dataset.open) return ouvrirDossier(+b.dataset.open);
   if (b.dataset.dup) {
     b.disabled = true;
-    await fetch(`/api/dossiers/${b.dataset.dup}/dupliquer`, { method: 'POST' });
+    try { await api(`/api/dossiers/${b.dataset.dup}/dupliquer`, { method: 'POST' }); } catch (e) { bandeau(e.message); }
     return chargerDossiers();
   }
   if (b.dataset.del) {
     const d = DOSSIERS.find(x => x.id === +b.dataset.del);
     if (!confirm(`Supprimer le dossier « ${d && d.client || 'sans nom'} » ?`)) return;
-    await fetch(`/api/dossiers/${b.dataset.del}`, { method: 'DELETE' });
+    try { await api(`/api/dossiers/${b.dataset.del}`, { method: 'DELETE' }); } catch (e) { if (e.statut !== 404) bandeau(e.message); }
     return chargerDossiers();
   }
 });
 
+let OUVERTURE = 0;
 async function ouvrirDossier(id) {
-  const r = await fetch(`/api/dossiers/${id}`);
-  if (!r.ok) { alert("Ce dossier n'est plus disponible."); step(-1); return chargerStats(); }
-  const d = await r.json(), e = d.etat || {};
-  resetEtat();
-  MODE = e.mode === 'grille' ? 'grille' : 'duerp';
+  const n = ++OUVERTURE;
+  let d;
+  try { d = await api(`/api/dossiers/${id}`); }
+  catch (e) {
+    if (n !== OUVERTURE || e.statut === 401) return;
+    resetEtat(); step(-1); chargerStats();
+    return bandeau(e.statut === 404 ? "Ce dossier n'est plus disponible." : e.message);
+  }
+  if (n !== OUVERTURE) return;
+  resetEtat(); STEP = 0;
+  let e = d.etat || {}, repris = false;
+  try {   // la page s'était fermée avant le dernier enregistrement : on reprend la saisie gardée dans ce navigateur
+    const b = JSON.parse(localStorage.getItem(BROUILLON(d.id)) || 'null');
+    if (b) {
+      localStorage.removeItem(BROUILLON(d.id));
+      if (b.version === d.version) { e = b.etat; ENVOIS.add(JSON.stringify(b.etat)); repris = true; }
+    }
+  } catch (x) {}
+  if (e.mode !== 'grille' && !(e.data && (e.data.populations || []).length)) { step(-1); chargerStats(); return bandeau('Ce dossier est incomplet et ne peut pas être ouvert.'); }
+  MODE = e.mode === 'grille' ? 'grille' : 'duerp'; COPIE = !!e.copie;
   DATA = e.data || null; ANS = e.ans || []; showAll = !!e.showAll; CUR = e.cur || 0;
-  ROWS = Array.isArray(e.rows) ? e.rows : []; ANNEXE_ON = new Set(e.annexe || []); GCUR = e.gcur || 0; PLUS = !!e.plus;
+  ROWS = Array.isArray(e.rows) ? e.rows : []; ANNEXE_ON = new Set(e.annexe || []); GCUR = e.gcur || 0; PLUS = !!e.plus; AVIS = e.avis || null;
   Object.entries(e.infos || {}).forEach(([k, v]) => { const el = $('#dossier').elements[k]; if (el) el.value = v; });
   DOSSIER_PROPRIO = d.user_id !== ME.id ? d.commercial : null;
   const chez = DOSSIER_PROPRIO ? ` · dossier de ${DOSSIER_PROPRIO}` : '';
   if (MODE === 'duerp') {
-    if (!DATA) { alert('Dossier incomplet.'); return; }
     const nbQ = DATA.populations.reduce((n, p) => n + p.questions.filter(x => x.pertinente).length, 0);
-    $('#title').textContent = 'Dossier ' + (e.infos && e.infos.Client_Societe || DATA.fichier.replace(/\.pdf$/i, ''));
-    $('#meta').textContent = `${DATA.populations.length} populations · ${nbQ} questions · ${DATA.fichier}` + chez;
+    $('#meta').textContent = `${pl(DATA.populations.length, 'population')} · ${pl(nbQ, 'question')} · ${DATA.fichier}` + chez;
     CUR = Math.min(CUR, DATA.populations.length - 1);
   } else {
     if (!ROWS.length) ROWS = [newRow()];
     GCUR = Math.min(GCUR, ROWS.length - 1);
-    $('#title').textContent = 'Dossier ' + (e.infos && e.infos.Client_Societe || 'sans DUERP');
     $('#meta').textContent = 'Risques décrits par le client, métier par métier' + chez;
   }
-  DOSSIER_ID = d.id;
-  SAVED_JSON = JSON.stringify({ ...getEtat(), step: Math.max(e.step || 2, 2) });
-  if ((e.step || 2) >= 3) { await showResults(); }
-  else { _step(2); MODE === 'duerp' ? _renderPop() : (_renderGrille(), refreshAll()); }
-  SAVED_JSON = JSON.stringify(getEtat());
-  setSave('Dossier ouvert · enregistrement automatique', 'ok');
+  majTitre();
+  DOSSIER_ID = d.id; VERSION = d.version;
+  if ((e.step || 2) >= 3) await showResults();
+  if (n !== OUVERTURE) return;
+  if (STEP !== 3) { _step(2); MODE === 'duerp' ? _renderPop() : (_renderGrille(), refreshAll(), montrerMetier()); }
+  clearTimeout(saveTimer);
+  if (repris) { SAVED_JSON = ''; setSave('Dernière saisie récupérée'); sauver(); }
+  else { SAVED_JSON = JSON.stringify(getEtat()); setSave('Enregistré ' + dateFr(d.modifie_le)); }
 }
 
 // ── navigation (sidebar) ──
 async function aller(cible) {
-  await flushSave();
-  if (cible === 'nouveau') { resetEtat(); step(1); return; }
+  if (!await quitterDossier()) { if (DOSSIER_ID) history.replaceState(null, '', '#dossier-' + DOSSIER_ID); return; }
+  OUVERTURE++;   // annule une ouverture de dossier encore en cours
   resetEtat();
-  if (cible === 'dossiers') { step(0); chargerDossiers(); }
+  if (cible === 'nouveau') { step(1); if (matchMedia('(pointer: fine)').matches) nomEl.focus({ preventScroll: true }); }
+  else if (cible === 'dossiers') { step(0); chargerDossiers(); }
   else { step(-1); chargerStats(); }
 }
 $('#newDossier').onclick = () => aller('nouveau');
 $('#toDossiers').onclick = () => aller('dossiers');
 document.querySelectorAll('.nav-item[data-nav]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); aller(a.dataset.nav); }));
-$('#logoutForm').addEventListener('submit', async ev => { ev.preventDefault(); await flushSave(); ev.target.submit(); });
+$('#logoutForm').addEventListener('submit', async ev => { ev.preventDefault(); const f = ev.currentTarget; if (await quitterDossier()) { OP++; STEP = 0; f.submit(); } });
 
 // ── tableau de bord ──
 let SCOPE = 'moi';
@@ -875,10 +1111,8 @@ document.querySelectorAll('.scope button').forEach(b => b.onclick = () => {
 async function chargerStats() {
   let st;
   try {
-    const r = await fetch('/api/stats' + (SCOPE === 'tous' ? '?tous=1' : ''));
-    if (r.status === 401) { location.href = '/login'; return; }
-    st = await r.json();
-  } catch (e) { $('#bento').innerHTML = '<div class="bt bt-hero"><small>Statistiques indisponibles.</small></div>'; return; }
+    st = await api('/api/stats' + (SCOPE === 'tous' ? '?tous=1' : ''));
+  } catch (e) { $('#bento').innerHTML = `<div class="bt bt-hero"><small>${esc(e.message)}</small></div>`; return; }
   if (STEP !== -1) return;
   afficherStats(st);
 }
@@ -894,7 +1128,7 @@ function afficherStats(st) {
     <div class="bt bt-hero">
       <small>${equipe ? "Dossiers de l'équipe" : 'Mes dossiers'} ce mois-ci</small>
       <div class="bt-hero-num">${st.mois}</div>
-      <div class="bt-hero-foot"><b>${st.total}</b> dossier(s) au total · <b>${st.metiers}</b> métier(s) étudié(s)</div>
+      <div class="bt-hero-foot">${pl(st.total, 'dossier')} au total · ${pl(st.metiers, 'métier étudié')}</div>
     </div>
     <div class="bt bt-week">
       <div class="bt-head"><small>7 derniers jours</small><b>${st.semaine.reduce((a, j) => a + j.n, 0)}</b></div>
@@ -909,7 +1143,7 @@ function afficherStats(st) {
           stroke-dasharray="${(C * pct / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 64 64)"/>` : ''}
         <text x="64" y="74" text-anchor="middle">${pct}%</text>
       </svg>
-      <span class="bt-sub">${st.avec_pdf} dossier(s) sur ${st.total}</span>
+      <span class="bt-sub">${pl(st.avec_pdf, 'dossier')} sur ${st.total}</span>
     </div>
     <div class="bt bt-split">
       <small>Avec / sans DUERP</small>
@@ -928,12 +1162,12 @@ function afficherStats(st) {
     <div class="bt bt-dark">
       <small>Collection la plus préconisée</small>
       <div class="bt-top-name">${esc(col[0].nom)}</div>
-      <span class="bt-sub">${col[0].n ? col[0].n + ' métier(s)' : ''}${col.length > 1 ? ' · puis ' + col.slice(1, 3).map(c => esc(c.nom)).join(', ') : ''}</span>
+      <span class="bt-sub">${col[0].n ? pl(col[0].n, 'métier') : ''}${col.length > 1 ? ' · puis ' + col.slice(1, 3).map(c => esc(c.nom)).join(', ') : ''}</span>
     </div>
     <div class="bt bt-top">
       <small>Norme la plus exigée</small>
       <div class="bt-top-name">${esc(nor[0].nom)}</div>
-      <span class="bt-sub">${nor[0].n ? nor[0].n + ' métier(s)' : ''}${nor.length > 1 ? ' · puis ' + nor.slice(1, 3).map(c => esc(c.nom)).join(', ') : ''}</span>
+      <span class="bt-sub">${nor[0].n ? pl(nor[0].n, 'métier') : ''}${nor.length > 1 ? ' · puis ' + nor.slice(1, 3).map(c => esc(c.nom)).join(', ') : ''}</span>
     </div>`;
 }
 $('#bento').addEventListener('click', e => {
@@ -947,14 +1181,15 @@ resetEtat();
 function router(hash) {
   hash = typeof hash === 'string' ? hash : location.hash;
   const m = hash.match(/^#dossier-(\d+)$/);
-  if (m) { if (+m[1] !== DOSSIER_ID) { flushSave().then(() => ouvrirDossier(+m[1])); } return; }
+  if (m) { if (+m[1] !== DOSSIER_ID) quitterDossier().then(ok => ok ? ouvrirDossier(+m[1]) : history.replaceState(null, '', DOSSIER_ID ? '#dossier-' + DOSSIER_ID : '#nouveau')); return; }
   const cible = { '#dossiers': 'dossiers', '#nouveau': 'nouveau' }[hash] || 'tableau';
   const courant = STEP === -1 ? 'tableau' : STEP === 0 ? 'dossiers' : STEP === 1 ? 'nouveau' : null;
   if (cible !== courant) aller(cible);
 }
-window.addEventListener('hashchange', router);   // adresse modifiée à la main, bouton « précédent »
+window.addEventListener('hashchange', () => router());   // adresse modifiée à la main, bouton « précédent »
 const HASH0 = location.hash;                       // lu avant tout affichage (step() réécrit l'adresse)
-if (/^#dossier-\d+$/.test(HASH0)) step(-1);
+if (/^#dossier-\d+$/.test(HASH0)) { step(-1); history.replaceState(null, '', HASH0); }
 router(HASH0);
+setTimeout(() => { DEMARRE = true; }, 0);
 </script>
 {% endblock %}

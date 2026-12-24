@@ -11,15 +11,20 @@ python app.py
 
 Puis ouvrir http://localhost:5000
 
-## Deux cas
+## Trois cas
 
 - **Le client a un DUERP** : on importe le PDF, l'outil propose les questions (étapes 1 à 4 ci-dessous).
-- **Pas de DUERP** : on remplit dans l'outil la grille de la page 2 de l'« Étude des besoins client –
+- **Une étude des besoins déjà remplie à l'ordinateur** : on importe son PDF (`lecture_etude.py`), la grille, les
+  coordonnées et l'annexe soudure se remplissent. Versions reconnues : NETEXIAL 2021 et Initial 2016. Les cases sont
+  repérées par leur position (`modeles/plans_lecture.json`), donc un PDF « aplati » (imprimé en PDF) est lu aussi ;
+  un scan est refusé. Si le client a mis « + » partout, l'outil demande ce que « + » veut dire. Les points à vérifier
+  restent affichés en haut de la grille.
+- **Pas de document** : on remplit dans l'outil la grille de la page 2 de l'« Étude des besoins client –
   Process EPI » (une ligne par fonction, intensité + / +++, risque prépondérant, annexe soudure).
   La grille est convertie en réponses A..AA (`grille_vers_reponses()` dans `formulaire.py`),
   puis les normes sont calculées par les mêmes règles que l'Excel V4_1.
 
-Dans les deux cas, l'étape 3 donne les normes, la collection préconisée et le **PDF
+Dans tous les cas, l'étape 3 donne les normes, la collection préconisée et le **PDF
 « Étude des besoins client – Process EPI » rempli** (`modeles/Etude_besoins_client_EPI.pdf`) :
 coordonnées, besoins, DUERP présenté oui/non, grille des risques (risque prépondérant entouré),
 section 2 collections, section 4 EPI préconisés, annexe soudure. Les champs restent modifiables.
@@ -125,3 +130,15 @@ Sauvegarde : Render fait des instantanés quotidiens du disque ; on peut aussi t
 `/var/data/outil_epi.db` depuis l'onglet *Shell* du service.
 
 Le site est marqué « noindex » (pas de référencement Google) et `robots.txt` interdit l'exploration.
+
+## Sauvegarde : ce qui protège la saisie (v24)
+
+- Enregistrement automatique après chaque modification ; nouvel essai toutes les 5 s si la connexion coupe.
+- Deux onglets ou deux personnes sur le même dossier : le serveur refuse d'écraser une version plus récente
+  (colonne `version`), l'utilisateur choisit laquelle garder.
+- Page fermée ou actualisée avant l'enregistrement : la saisie est gardée dans le navigateur et reprise à la réouverture.
+- Session expirée : le dossier reste ouvert, on se reconnecte dans un autre onglet.
+- Dates enregistrées en UTC et affichées à l'heure de Paris (`temps.py`). Une base plus ancienne est mise à niveau
+  toute seule au démarrage.
+- `GEMINI_MODEL` (facultatif) : impose un modèle Gemini. Sinon l'outil prend le premier disponible pour la clé.
+- PDF : si tout ne tient pas dans les lignes du formulaire, une page « Annexe – Détail par métier » est ajoutée à la fin.

@@ -26,18 +26,22 @@ import unicodedata
 from functools import wraps
 
 import requests
-from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
+from flask import (Flask, Response, abort, after_this_request, flash, g, jsonify, redirect, render_template, request,
                    session, url_for)
 
 import db
 
+from lecture_etude import EtudeIllisible, est_une_etude, lire_etude
 from moteur import lignes_depuis_tableaux, norm, questions_par_population, texte_complet
 from formulaire import (ANNEXE_CLES, ANNEXE_SOUDURE, CLES, COLONNES, analyser_population,
                         annexe_depuis_reponses, generer_pdf, reponses_vers_grille)
 from questions import QUESTIONS
+from temps import aujourdhui, jour
+from werkzeug.exceptions import HTTPException
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
+app.json.sort_keys = False   # un dossier relu doit être identique à celui enregistré
 
 
 def _secret_key():
@@ -72,7 +76,8 @@ if db.nb_users() == 0 and os.environ.get("ADMIN_EMAIL") and os.environ.get("ADMI
 from werkzeug.middleware.proxy_fix import ProxyFix  # noqa: E402
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-MODEL = "gemini-2.5-flash"
+# Modèle Gemini : le premier disponible pour la clé (Google réserve les 2.5 aux anciens utilisateurs).
+MODELES = [m for m in (os.environ.get("GEMINI_MODEL"), "gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite") if m]
 MIN_LIGNES_TABLEAU = 5  # en dessous, on considère que le tableau n'a pas été reconnu
 
 
@@ -84,28 +89,36 @@ def parse_json(txt: str):
 
 
 def call_gemini(key: str, prompt: str):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
-    cfg = {
-        "temperature": 0, "topP": 1, "topK": 1, "seed": 42,
-        "responseMimeType": "application/json",
-        "maxOutputTokens": 60000,
-        "thinkingConfig": {"thinkingBudget": 0},
-    }
     last = None
-    for attempt in range(3):
-        try:
-            r = requests.post(url, headers={"x-goog-api-key": key},
-                              json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": cfg},
-                              timeout=300)
-            if r.status_code in (429, 500, 503):
-                raise RuntimeError(f"HTTP {r.status_code}")
-            r.raise_for_status()
-            return parse_json(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-        except requests.HTTPError as e:
-            raise RuntimeError(f"Gemini a refusé la requête : {e.response.text[:300]}") from e
-        except Exception as e:  # noqa: BLE001
-            last = e
-    raise RuntimeError(f"Gemini a échoué : {last}")
+    for modele in MODELES:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent"
+        cfg = {"temperature": 0, "topP": 1, "topK": 1, "seed": 42,
+               "responseMimeType": "application/json", "maxOutputTokens": 60000}
+        if modele.startswith("gemini-2.5"):
+            cfg["thinkingConfig"] = {"thinkingBudget": 0}
+        for attempt in range(3):
+            try:
+                r = requests.post(url, headers={"x-goog-api-key": key},
+                                  json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": cfg},
+                                  timeout=300)
+                if r.status_code == 404:      # modèle retiré ou réservé : on passe au suivant
+                    last = f"modèle {modele} indisponible"
+                    break
+                if r.status_code in (429, 500, 503):
+                    raise RuntimeError(f"HTTP {r.status_code}")
+                if r.status_code in (400, 401, 403):
+                    app.logger.warning("Gemini %s : %s", r.status_code, r.text[:300])
+                    raise PermissionError("Gemini a refusé la demande : vérifie la clé API.")
+                r.raise_for_status()
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                return parse_json("".join(p.get("text", "") for p in parts if not p.get("thought")))
+            except PermissionError as e:
+                raise RuntimeError(str(e)) from None
+            except Exception as e:  # noqa: BLE001
+                last = e
+                time.sleep(2 * attempt)
+    app.logger.warning("Gemini a échoué : %s", last)
+    raise RuntimeError("Gemini ne répond pas pour le moment. Réessaie dans quelques minutes.")
 
 
 def citation_ok(cit: str, ntext: str) -> bool:
@@ -147,6 +160,7 @@ DUERP :
 
 # Connexion admin sur une adresse à part (pas de lien depuis la page des commerciaux).
 ADMIN_PATH = "/" + (os.environ.get("ADMIN_LOGIN_PATH") or "saidargospro").strip("/")
+SUITES = {"/", "/admin", "/mot-de-passe"}      # seules pages vers lesquelles on renvoie après connexion
 PAGES_LIBRES = {"login", "login_admin", "static", "robots"}
 ESSAIS = {}            # anti force brute : {email: [horodatages des échecs]}
 ESSAIS_MAX, ESSAIS_FENETRE = 8, 15 * 60
@@ -162,8 +176,13 @@ app.jinja_env.globals["csrf_token"] = csrf_token
 
 
 def verifier_csrf():
-    if request.form.get("csrf") != session.get("csrf"):
-        abort(400, "Formulaire expiré, recharge la page.")
+    if not session.get("csrf") or request.form.get("csrf") != session["csrf"]:
+        abort(400, "Cette page est restée ouverte trop longtemps : recommence.")
+
+
+def _page_connexion():
+    """Un navigateur qui a déjà servi à un admin est renvoyé vers la connexion admin, les autres vers /login."""
+    return "login_admin" if request.cookies.get("espace") == "gestion" else "login"
 
 
 @app.before_request
@@ -176,7 +195,8 @@ def charger_utilisateur():
     uid = session.get("uid")
     if uid:
         u = db.user(uid)
-        if u and u["actif"]:
+        # mot de passe changé ou réinitialisé depuis : les sessions ouvertes ailleurs sont fermées
+        if u and u["actif"] and session.get("pv", u["pwd_hash"][-16:]) == u["pwd_hash"][-16:]:
             g.user = u
         else:
             session.clear()
@@ -185,7 +205,7 @@ def charger_utilisateur():
     if not g.user:
         if request.path.startswith("/api/"):
             return jsonify(error="Session expirée : reconnecte-toi."), 401
-        return redirect(url_for("login", next=request.path))
+        return redirect(url_for(_page_connexion(), next=request.path) if request.path in SUITES else url_for(_page_connexion()))
     if g.user["doit_changer_mdp"] and request.endpoint not in ("mot_de_passe", "logout"):
         if request.path.startswith("/api/"):
             return jsonify(error="Change d'abord ton mot de passe."), 403
@@ -207,6 +227,17 @@ def _ouvrir_session(u):
     session.permanent = True
     session["uid"] = u["id"]
     session["role"] = u["role"]
+    session["pv"] = u["pwd_hash"][-16:]
+    admin_ = u["role"] == "admin"
+
+    @after_this_request
+    def _retenir_espace(rep):
+        if admin_:
+            rep.set_cookie("espace", "gestion", max_age=365 * 86400, httponly=True, samesite="Lax",
+                           secure=app.config["SESSION_COOKIE_SECURE"])
+        else:
+            rep.delete_cookie("espace")
+        return rep
 
 
 def _connexion(role_attendu, page):
@@ -217,6 +248,8 @@ def _connexion(role_attendu, page):
         verifier_csrf()
         email = (request.form.get("email") or "").strip().lower()
         now = time.time()
+        for vieux in [e for e, ts in list(ESSAIS.items()) if now - ts[-1] > ESSAIS_FENETRE]:
+            ESSAIS.pop(vieux, None)
         recents = [t for t in ESSAIS.get(email, []) if now - t < ESSAIS_FENETRE]
         if len(recents) >= ESSAIS_MAX:
             erreur = "Trop d'essais. Réessaie dans 15 minutes."
@@ -226,7 +259,9 @@ def _connexion(role_attendu, page):
                 ESSAIS.pop(email, None)
                 _ouvrir_session(u)
                 suite = request.args.get("next") or ""
-                return redirect(suite if suite.startswith("/") and not suite.startswith("//") else url_for("index"))
+                if suite == "/admin" and u["role"] != "admin":
+                    suite = "/"
+                return redirect(suite if suite in SUITES else url_for("index"))
             ESSAIS[email] = recents + [now]
             erreur = "E-mail ou mot de passe incorrect."
     return render_template("compte.html", page=page, erreur=erreur)
@@ -289,6 +324,7 @@ def mot_de_passe():
             if request.form.get("mdp") == request.form.get("actuel"):
                 raise ValueError("Choisis un mot de passe différent de l'actuel.")
             db.changer_mdp(g.user["id"], request.form.get("mdp"))
+            session["pv"] = db.user(g.user["id"])["pwd_hash"][-16:]
             flash("Mot de passe modifié.")
             return redirect(url_for("index"))
         except ValueError as e:
@@ -326,6 +362,8 @@ def admin():
                 elif action == "reinit":
                     mdp_temp = (cible["email"], secrets.token_urlsafe(9), cible["role"])
                     db.changer_mdp(uid, mdp_temp[1], doit_changer=True)
+                    if uid == g.user["id"]:
+                        session["pv"] = db.user(uid)["pwd_hash"][-16:]
                 else:
                     raise ValueError("Action inconnue.")
         except ValueError as e:
@@ -336,7 +374,7 @@ def admin():
 
 @app.context_processor
 def variables_communes():
-    return {"annee": dt.date.today().year}
+    return {"annee": aujourdhui().year}
 
 
 JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
@@ -354,33 +392,52 @@ def _populations_du_dossier(etat):
     return {"mode": "duerp", "populations": pops}
 
 
-@app.route("/api/stats")
-def stats():
-    from collections import Counter
-    tous = request.args.get("tous") == "1" and g.user["role"] == "admin"
-    rows = db.dossiers_pour_stats(None if tous else g.user["id"])
-    auj = dt.date.today()
-    jours = [auj - dt.timedelta(days=k) for k in range(6, -1, -1)]
-    par_jour = Counter((r["cree_le"] or "")[:10] for r in rows)
-    normes, collections, metiers = Counter(), Counter(), 0
-    for r in rows:
-        if not isinstance(r["etat"], dict):
-            continue
-        try:
-            _, _, pops = _dossier(_populations_du_dossier(r["etat"]))
-        except Exception:  # noqa: BLE001 — un dossier abîmé ne doit pas casser le tableau de bord
-            continue
+STATS = {}   # calcul par dossier gardé en mémoire : {id: (version, métiers, normes, collections)}
+STATS_MAX = 1000
+
+
+def _stats_dossier(r):
+    """(nb de métiers, normes exigées, collections préconisées) d'un dossier ; recalculé seulement s'il a changé."""
+    vu = STATS.get(r["id"])
+    if vu and vu[0] == r["version"]:
+        return vu[1:]
+    metiers, normes, collections = 0, [], []
+    try:
+        _, _, pops = _dossier(_populations_du_dossier(db.etat_dossier(r["id"])))
         for p in pops:
             if not str(p.get("population") or "").strip() or p["population"] == "Fonction sans nom":
                 continue
             metiers += 1
-            normes.update(n["label"] for n in p["normes"])
+            normes += [n["label"] for n in p["normes"]]
             props = p["collections"]["propositions"]
             if props:
-                collections[" + ".join(props[0]["collections"])] += 1
+                collections.append(" + ".join(props[0]["collections"]))
+    except Exception:  # noqa: BLE001 — un dossier abîmé ne doit pas casser le tableau de bord
+        app.logger.exception("statistiques du dossier %s", r["id"])
+    if len(STATS) > 5000:
+        STATS.clear()
+    STATS[r["id"]] = (r["version"], metiers, normes, collections)
+    return metiers, normes, collections
+
+
+@app.route("/api/stats")
+def stats():
+    from collections import Counter
+    tous = request.args.get("tous") == "1" and g.user["role"] == "admin"
+    rows = db.liste_dossiers(None if tous else g.user["id"])
+    auj = aujourdhui()
+    jours = [auj - dt.timedelta(days=k) for k in range(6, -1, -1)]
+    crees = [jour(r["cree_le"]) for r in rows]
+    par_jour = Counter(crees)
+    normes, collections, metiers = Counter(), Counter(), 0
+    for r in rows[:STATS_MAX]:
+        m, n, c = _stats_dossier(r)
+        metiers += m
+        normes.update(n)
+        collections.update(c)
     return jsonify(
         total=len(rows),
-        mois=sum(1 for r in rows if (r["cree_le"] or "").startswith(auj.strftime("%Y-%m"))),
+        mois=sum(1 for c in crees if c.startswith(auj.strftime("%Y-%m"))),
         avec_pdf=sum(1 for r in rows if r["pdf_le"]),
         avec_duerp=sum(1 for r in rows if r["mode"] == "duerp"),
         sans_duerp=sum(1 for r in rows if r["mode"] == "grille"),
@@ -408,20 +465,40 @@ def _dossier_autorise(did):
 
 
 def _etat_requete():
-    data = request.get_json(force=True, silent=True) or {}
-    etat = data.get("etat")
+    data = request.get_json(force=True, silent=True)
+    etat = data.get("etat") if isinstance(data, dict) else None
     if not isinstance(etat, dict):
         abort(400, "État de dossier manquant.")
     return etat
 
 
-@app.errorhandler(400)
-@app.errorhandler(403)
-@app.errorhandler(404)
-def erreur_api(e):
+MESSAGES = {
+    400: "La demande n'est pas valide. Actualise la page et recommence.",
+    403: "Tu n'as pas accès à cette page.",
+    404: "Cette page n'existe pas.",
+    405: "Cette page ne s'ouvre pas directement.",
+    413: "Ce fichier est trop lourd (50 Mo maximum).",
+    500: "L'outil a rencontré une erreur. Réessaie dans un instant.",
+}
+
+
+@app.errorhandler(HTTPException)
+def erreur_http(e):
+    maison = e.code == 400 and e.description and "browser (or proxy)" not in e.description   # message écrit par l'outil
+    message = e.description if maison else MESSAGES.get(e.code, MESSAGES[500])
     if request.path.startswith("/api/"):
-        return jsonify(error=getattr(e, "description", "Erreur")), e.code
-    return e
+        return jsonify(error=message), e.code
+    return render_template("erreur.html", message=message), e.code
+
+
+@app.after_request
+def entetes(rep):
+    rep.headers.setdefault("X-Content-Type-Options", "nosniff")
+    rep.headers.setdefault("X-Frame-Options", "DENY")
+    rep.headers.setdefault("Referrer-Policy", "same-origin")
+    if request.endpoint != "static":   # pas de données client gardées par le navigateur après déconnexion
+        rep.headers["Cache-Control"] = "no-store"
+    return rep
 
 
 @app.route("/api/dossiers", methods=["GET"])
@@ -433,11 +510,11 @@ def dossiers_liste():
 @app.route("/api/dossiers", methods=["POST"])
 def dossiers_creer():
     try:
-        did = db.creer_dossier(g.user["id"], _etat_requete())
+        did = db.creer_dossier(g.user["id"], _etat_requete(), (request.get_json(silent=True, force=True) or {}).get("cle"))
     except ValueError as e:
         return jsonify(error=str(e)), 400
     d = db.dossier(did)
-    return jsonify(id=did, modifie_le=d["modifie_le"]), 201
+    return jsonify(id=did, modifie_le=d["modifie_le"], version=d["version"]), 201
 
 
 @app.route("/api/dossiers/<int:did>", methods=["GET"])
@@ -449,11 +526,16 @@ def dossiers_lire(did):
 @app.route("/api/dossiers/<int:did>", methods=["PUT"])
 def dossiers_maj(did):
     _dossier_autorise(did)
+    version = (request.get_json(silent=True, force=True) or {}).get("version")
     try:
-        t = db.maj_dossier(did, _etat_requete())
+        t, v = db.maj_dossier(did, _etat_requete(), version if isinstance(version, int) else None)
     except ValueError as e:
         return jsonify(error=str(e)), 400
-    return jsonify(id=did, modifie_le=t)
+    except db.Conflit:
+        d = _dossier_autorise(did)   # 404 si supprimé entre-temps
+        return jsonify(error="Ce dossier a été modifié ailleurs.", version=d["version"], etat=d["etat"],
+                       modifie_le=d["modifie_le"]), 409
+    return jsonify(id=did, modifie_le=t, version=v)
 
 
 @app.route("/api/dossiers/<int:did>", methods=["DELETE"])
@@ -467,10 +549,7 @@ def dossiers_supprimer(did):
 def dossiers_dupliquer(did):
     d = _dossier_autorise(did)
     etat = d["etat"]
-    infos = dict(etat.get("infos") or {})
-    if infos.get("Client_Societe"):
-        infos["Client_Societe"] = (infos["Client_Societe"] + " (copie)")[:120]
-    etat["infos"] = infos
+    etat["copie"] = True   # « (copie) » n'apparaît que dans la liste, pas sur le PDF
     nid = db.creer_dossier(g.user["id"], etat)       # la copie appartient à celui qui duplique
     return jsonify(id=nid), 201
 
@@ -489,7 +568,12 @@ def analyse():
     if not f:
         return jsonify(error="Aucun PDF reçu."), 400
     data = f.read()
+    if b"%PDF" not in data[:1024]:
+        return jsonify(error="Ce fichier n'est pas un PDF."), 400
     try:
+        if est_une_etude(data):
+            return jsonify(error="Ce PDF est une étude des besoins, pas un DUERP : "
+                                 "choisis « Une étude des besoins remplie »."), 422
         lignes = lignes_depuis_tableaux(data)
         mode, rejetees = "tableau", 0
         if len(lignes) < MIN_LIGNES_TABLEAU:
@@ -504,8 +588,11 @@ def analyse():
             mode = "ia"
             if not lignes:
                 return jsonify(error="Aucune ligne de risque exploitable n'a été trouvée dans ce DUERP."), 422
-    except Exception as e:  # noqa: BLE001
-        return jsonify(error=str(e)), 500
+    except RuntimeError as e:      # messages Gemini, déjà rédigés pour l'utilisateur
+        return jsonify(error=str(e)), 502
+    except Exception:  # noqa: BLE001
+        app.logger.exception("analyse du DUERP")
+        return jsonify(error="Ce PDF n'a pas pu être lu : il est abîmé ou protégé par un mot de passe."), 422
 
     populations = questions_par_population(lignes)
     return jsonify({
@@ -517,8 +604,25 @@ def analyse():
     })
 
 
+@app.route("/api/importer-etude", methods=["POST"])
+def importer_etude():
+    """Étude des besoins déjà remplie par le client -> grille des risques, coordonnées et points à vérifier."""
+    f = request.files.get("etude")
+    if not f:
+        return jsonify(error="Aucun PDF reçu."), 400
+    try:
+        return jsonify(lire_etude(f.read(), str(f.filename or "")[:120]))
+    except EtudeIllisible as e:
+        return jsonify(error=str(e)), 422
+    except Exception:  # noqa: BLE001
+        app.logger.exception("lecture étude des besoins")
+        return jsonify(error="Ce PDF n'a pas pu être lu. Choisis « Pas de document » et recopie la grille."), 422
+
+
 def _dossier(data):
     """Recalcule normes + collections pour chaque population (mode « duerp » ou « grille »)."""
+    if not isinstance(data, dict):
+        abort(400)
     mode = data.get("mode", "duerp")
     if mode == "grille":
         annexe = [a for a in (data.get("annexe") or []) if isinstance(a, str) and a in ANNEXE_CLES]
@@ -527,6 +631,9 @@ def _dossier(data):
                                          if isinstance(p, dict) and isinstance(p.get("reponses"), dict)])
     out = []
     pops = data.get("populations") if isinstance(data.get("populations"), list) else []
+    if mode == "grille" and not any(isinstance(p, dict) and isinstance(p.get("grille"), dict)
+                                    and (p["grille"].get("CL1") or p["grille"].get("CL2")) for p in pops):
+        annexe = []   # plus aucun métier ne soude : l'annexe soudure cochée avant ne doit pas rester sur le PDF
     for p in pops[:200]:
         if not isinstance(p, dict):
             continue

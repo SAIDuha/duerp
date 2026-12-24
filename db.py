@@ -7,12 +7,15 @@ Tables :
 Aucune installation : SQLite est fourni avec Python. Chemin modifiable avec la variable
 d'environnement OUTIL_EPI_DB.
 """
-import datetime as dt
 import json
 import os
 import sqlite3
+import time
+from contextlib import contextmanager
 
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from temps import en_utc, maintenant
 
 DOSSIER_DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 CHEMIN_DB = os.environ.get("OUTIL_EPI_DB") or os.path.join(DOSSIER_DATA, "outil_epi.db")
@@ -46,25 +49,52 @@ CREATE INDEX IF NOT EXISTS idx_dossiers_user ON dossiers(user_id, supprime, modi
 TAILLE_MAX_ETAT = 5 * 1024 * 1024   # 5 Mo par dossier (un DUERP analysé fait en général < 500 Ko)
 
 
-def maintenant():
-    return dt.datetime.now().isoformat(timespec="seconds")
+class Conflit(Exception):
+    """Le dossier a été enregistré ailleurs (autre onglet, autre personne) depuis son ouverture."""
 
 
+@contextmanager
 def connexion():
-    os.makedirs(os.path.dirname(CHEMIN_DB), exist_ok=True)
+    """Une transaction : validée à la sortie, annulée en cas d'erreur, connexion toujours refermée."""
+    os.makedirs(os.path.dirname(os.path.abspath(CHEMIN_DB)), exist_ok=True)
     c = sqlite3.connect(CHEMIN_DB, timeout=15)   # plusieurs processus gunicorn : on attend au lieu d'échouer
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA foreign_keys = ON")
-    return c
+    try:
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys = ON")
+        with c:
+            yield c
+    finally:
+        c.close()
+
+
+def _mettre_a_niveau(c):
+    """Fait évoluer une base existante sans rien perdre (exécuté une seule fois)."""
+    if c.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        return
+    c.execute("BEGIN IMMEDIATE")
+    if c.execute("PRAGMA user_version").fetchone()[0] < 1:   # un autre processus a pu passer avant
+        colonnes = {r["name"] for r in c.execute("PRAGMA table_info(dossiers)")}
+        if "version" not in colonnes:   # compte les enregistrements : évite d'écraser le travail d'un autre onglet
+            c.execute("ALTER TABLE dossiers ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+        if "cle" not in colonnes:       # identifiant donné par le navigateur : évite les doublons à la création
+            c.execute("ALTER TABLE dossiers ADD COLUMN cle TEXT")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_dossiers_cle ON dossiers(user_id, cle) WHERE cle IS NOT NULL")
+        for d in c.execute("SELECT id, cree_le, modifie_le, pdf_le FROM dossiers").fetchall():
+            c.execute("UPDATE dossiers SET cree_le = ?, modifie_le = ?, pdf_le = ? WHERE id = ?",
+                      (en_utc(d["cree_le"]), en_utc(d["modifie_le"]), en_utc(d["pdf_le"]), d["id"]))
+        for u in c.execute("SELECT id, cree_le FROM users").fetchall():
+            c.execute("UPDATE users SET cree_le = ? WHERE id = ?", (en_utc(u["cree_le"]), u["id"]))
+        c.execute("PRAGMA user_version = 1")
+    c.commit()
 
 
 def init():
-    import time
     for essai in range(10):          # plusieurs processus qui démarrent ensemble : on réessaie
         try:
             with connexion() as c:
                 c.execute("PRAGMA journal_mode=WAL")      # lectures et écritures en parallèle
                 c.executescript(SCHEMA)
+                _mettre_a_niveau(c)
             return
         except sqlite3.OperationalError:
             if essai == 9:
@@ -160,6 +190,8 @@ def _resume(etat):
     client = str(infos.get("Client_Societe") or "").strip()
     if not client and mode == "duerp":
         client = str((etat.get("data") or {}).get("fichier") or "").replace(".pdf", "")
+    if etat.get("copie"):   # affiché dans la liste seulement : ne doit pas se retrouver sur le PDF du client
+        client = (client or "Client sans nom")[:110] + " (copie)"
     return mode, client[:120], len(metiers)
 
 
@@ -172,14 +204,21 @@ def _serialiser(etat):
     return txt
 
 
-def creer_dossier(uid, etat):
+def creer_dossier(uid, etat, cle=None):
+    """Renvoie l'identifiant. Avec une clé déjà connue (réponse perdue, page fermée), met à jour au lieu de créer un doublon."""
     mode, client, nb = _resume(etat)
-    t = maintenant()
+    txt, t = _serialiser(etat), maintenant()
+    cle = str(cle)[:60] if cle else None
     with connexion() as c:
         cur = c.execute(
-            "INSERT INTO dossiers (user_id, client, mode, nb_metiers, etat, cree_le, modifie_le) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (uid, client, mode, nb, _serialiser(etat), t, t))
-        return cur.lastrowid
+            """INSERT INTO dossiers (user_id, client, mode, nb_metiers, etat, cree_le, modifie_le, cle)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (user_id, cle) WHERE cle IS NOT NULL DO UPDATE SET client = excluded.client,
+                 mode = excluded.mode, nb_metiers = excluded.nb_metiers, etat = excluded.etat,
+                 modifie_le = excluded.modifie_le, version = version + 1, supprime = 0
+               RETURNING id""",
+            (uid, client, mode, nb, txt, t, t, cle))
+        return cur.fetchone()[0]
 
 
 def dossier(did):
@@ -193,14 +232,18 @@ def dossier(did):
     return d
 
 
-def maj_dossier(did, etat, pdf=False):
+def maj_dossier(did, etat, version=None):
+    """version = celle que le navigateur connaît. Renvoie (date, nouvelle version) ; Conflit si elle est dépassée."""
     mode, client, nb = _resume(etat)
-    t = maintenant()
+    txt, t = _serialiser(etat), maintenant()
     with connexion() as c:
-        c.execute("UPDATE dossiers SET client = ?, mode = ?, nb_metiers = ?, etat = ?, modifie_le = ?"
-                  + (", pdf_le = ?" if pdf else "") + " WHERE id = ?",
-                  (client, mode, nb, _serialiser(etat), t) + ((t,) if pdf else ()) + (did,))
-    return t
+        r = c.execute("""UPDATE dossiers SET client = ?, mode = ?, nb_metiers = ?, etat = ?, modifie_le = ?,
+                                version = version + 1
+                         WHERE id = ? AND supprime = 0 AND (? IS NULL OR version = ?) RETURNING version""",
+                      (client, mode, nb, txt, t, did, version, version)).fetchone()
+    if not r:
+        raise Conflit
+    return t, r[0]
 
 
 def marquer_pdf(did):
@@ -217,7 +260,7 @@ def supprimer_dossier(did):
 def liste_dossiers(uid=None):
     """uid = None : tous les dossiers (administrateur)."""
     sql = """SELECT d.id, d.client, d.mode, d.nb_metiers, d.pdf_le, d.cree_le, d.modifie_le,
-                    d.user_id, u.nom AS commercial
+                    d.version, d.user_id, u.nom AS commercial
              FROM dossiers d JOIN users u ON u.id = d.user_id WHERE d.supprime = 0"""
     args = ()
     if uid is not None:
@@ -228,21 +271,10 @@ def liste_dossiers(uid=None):
         return [dict(r) for r in c.execute(sql, args).fetchall()]
 
 
-def dossiers_pour_stats(uid=None, limite=500):
-    """Dossiers (avec leur état) pour le tableau de bord : les plus récents d'abord."""
-    sql = """SELECT d.id, d.client, d.mode, d.nb_metiers, d.pdf_le, d.cree_le, d.modifie_le, d.etat,
-                    u.nom AS commercial
-             FROM dossiers d JOIN users u ON u.id = d.user_id WHERE d.supprime = 0"""
-    args = ()
-    if uid is not None:
-        sql += " AND d.user_id = ?"
-        args = (uid,)
-    sql += " ORDER BY d.modifie_le DESC LIMIT ?"
+def etat_dossier(did):
     with connexion() as c:
-        rows = [dict(r) for r in c.execute(sql, args + (limite,)).fetchall()]
-    for r in rows:
-        try:
-            r["etat"] = json.loads(r["etat"])
-        except ValueError:
-            r["etat"] = {}
-    return rows
+        r = c.execute("SELECT etat FROM dossiers WHERE id = ?", (did,)).fetchone()
+    try:
+        return json.loads(r[0]) if r else {}
+    except ValueError:
+        return {}

@@ -15,7 +15,7 @@ pas branchées dans l'Excel : elles sont reprises ici uniquement sous forme d'al
 # gate = id de la question « porte » : si sa réponse est "non", la question est masquée
 QUESTIONS = [
     # HV
-    {"id": "A", "cat": "HV", "gate": None, "text": "Y-a-t-il des risques de Non Visibilité ?"},
+    {"id": "A", "cat": "HV", "gate": None, "text": "Y a-t-il des risques de non-visibilité ?"},
     {"id": "B", "cat": "HV", "gate": "A", "text": "Travaillez-vous sur le domaine routier ?"},
     # PG
     {"id": "C", "cat": "PG", "gate": None, "text": "Le porteur se met-il à genoux ?"},
