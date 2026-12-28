@@ -41,7 +41,7 @@ DECLENCHEURS = {
         ],
     },
     # ── PG : travail à genoux ───────────────────────────────────────────
-    "C": {"si": [r"\b(genoux?|agenouill\w*|accroupi\w*|(au )?ras du sol|positions? basses?|carrel(age|eurs?)|pos(e|eurs?) de sols?)\b"]},
+    "C": {"si": [r"\b(genoux?|agenouill\w*|accroupi\w*|(au )?ras du sol|positions? basses?|carreleurs?|(pose|poser) (de |du )?carrel(age|ages)|pos(e|eurs?) de sols?)\b"]},
     # ── FROID ───────────────────────────────────────────────────────────
     "E": {"si": [
         r"\b(congel\w*|surgel\w*)\b",
@@ -53,16 +53,17 @@ DECLENCHEURS = {
         "sauf": [r"\b(eau froide|a froid|refrigerateurs?|frigo)\b"],
     },
     "G": {
-        "si": [r"\b(intemperies?|pluies?|pluvieu\w*|neiges?|enneige\w*|verglas\w*|sols? geles?|grands? vents?|vents? forts?|tempetes?|orages?|meteo\w*|conditions? climatiques?|aleas? climatiques?|en exterieur|a l exterieur|travail exterieur|travaux exterieurs|hiver\w*|plein air|dehors|par tous les temps|espaces verts)\b"],
+        "si": [r"\b(intemperies?|pluies?|pluvieu\w*|neiges?|enneige\w*|verglas\w*|sols? geles?|grands? vents?|vents? forts?|tempetes?|orages?|meteo\w*|conditions? climatiques?|aleas? climatiques?|en exterieur|a l exterieur|travail exterieur|travaux exterieurs|hiver\w*|plein air|(?<!en )dehors|par tous les temps|espaces verts)\b"],
         "sauf": [r"\bgel hydro\w*\b"],
     },
     # ── SOUDURE / MEULAGE ───────────────────────────────────────────────
     "H": {"si": [r"\b(soudage|soudure|soudures|souder|soudeurs?|brasage|brasure|chalumeau|oxycoupage|decoupe plasma|(travaux|travail) (par|a|avec) points? chauds?|postes? a souder|(tig|mig|mig mag))\b"]},
-    "M": {"si": [r"\b(meulage|meuleuses?|meuler|disqueuses?|ebavur\w*|tronconnage|tronconneuses? a (disque|metaux)|etincelles?|decoupe (de |du )?(metal|metaux|metallique)|tourets?)\b"]},
+    "M": {"si": [r"\b(meulage|meuleuses?|meuler|disqueuses?|ebavur\w*|tronconnage|tronconneuses? a (disque|metaux)|decoupe (de |du )?(metal|metaux|metallique)|tourets?)\b",
+        r"^(?!.*\b(atex|statiques?)\b).*\b(etincelles?)\b"]},
     # ── ÉLECTROSTATIQUE / ATEX ──────────────────────────────────────────
     "N": {"si": [r"\b(atex|atmospheres? explosi\w*|zones? explosi\w*|poussieres? (combustibles?|explosi\w*|inflammables?)|gaz inflammables?|vapeurs? inflammables?)\b",
-        # « incendie, explosion » : mais pas l'éclatement d'un pneu ou d'un appareil sous pression
-        r"^(?!.*\b(pneus?|pneumatiques?|sous pression|air comprime|compresseurs?|bouteilles?)\b).*\b(explosions?|explosi(f|fs|ve|ves|ble|bles))\b"]},
+        # « incendie, explosion » : mais pas l'éclatement d'un pneu ou d'un appareil sous pression, ni une cigarette
+        r"^(?!.*\b(pneus?|pneumatiques?|sous pression|air comprime|compresseurs?|bouteilles?|cigarettes?|fumer)\b).*\b(explosions?|explosi(f|fs|ve|ves|ble|bles))\b"]},
     "O": {"si": [r"\b(electricite statique|electrostati\w*|charges? statiques?|decharges? statiques?)\b"]},
     "P": {"si": [r"\b(atex|zones? a risque d explosion)\b"]},
     "Q": {"si": [r"\b(esd|composants? electroniques?|cartes? electroniques?|salles? blanches?)\b"]},

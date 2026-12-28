@@ -25,10 +25,19 @@ PHRASES = {
     "R": ["Vérification des éléments électriques, choc électrique", "Travaux d'ordre électrique"], "U": ["Manipulation de métal liquide"],
     "Z": ["Produits d'entretien", "Application de peintures et vernis", "Produits phytosanitaires", "Huiles de coupe", "Colles et résines"]}
 RIEN = ["Trajet domicile travail, accident de la route, voiture", "Travail sur écran, fatigue visuelle", "Harcèlement moral",
-        "Installation électrique du site, électrocution", "Coupure avec un cutter", "Éclatement de pneu, explosion", "Mal de dos, manutention"]
+        "Installation électrique du site, électrocution", "Coupure avec un cutter", "Éclatement de pneu, explosion", "Mal de dos, manutention", "Opération en dehors de la power zone", "Chute, carrelage cassé",
+        "Fumer près des archives, explosion / incendie"]
 for q, ps in PHRASES.items():
     for p in ps:
         assert declenche(q, norm(p)), (q, p)
 for p in RIEN:
     assert not [q for q in DECLENCHEURS if declenche(q, norm(p))], (p, [q for q in DECLENCHEURS if declenche(q, norm(p))])
 print("OK mots")
+
+# L'électricité « toute unité » ne va pas aux autres métiers quand un métier a déjà ses lignes
+G = {"population": "Toute unité", "texte": "contact avec armoires électriques | électrocution", "page": 1}
+B = {"population": "Bureaux", "texte": "travail sur écran", "page": 1}
+M = {"population": "Maintenance", "texte": "intervenir sur l'armoire TGBT", "page": 1}
+arc = lambda ls: ["R" in [q["id"] for q in p["questions"] if q["pertinente"]] for p in questions_par_population(ls)]
+assert arc([B, M, G]) == [False, True] and arc([B, G]) == [True]
+print("OK électricité générale")

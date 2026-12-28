@@ -513,7 +513,7 @@ function choisirPop(i) { CUR = i; fermerPop(); renderPop(); window.scrollTo({ to
 
 function proofHtml(g) {
   if (!g.preuves || !g.preuves.length) return '';
-  const one = pr => `<q>${esc(pr.texte)}</q>${pr.page ? ' · p. ' + pr.page : ''}<span class="chip">${pr.mot ? esc(pr.mot) : 'repéré par Gemini'}</span>${pr.commune ? '<span class="chip commun">commun</span>' : ''}${pr.doute && pr.mot ? '<span class="chip commun">métier non précisé</span>' : ''}`;
+  const one = pr => `<q>${esc(pr.texte)}</q>${pr.page ? ' · p. ' + pr.page : ''}<span class="chip">${pr.mot ? esc(pr.mot) : 'repéré par Gemini'}</span>${pr.commune ? '<span class="chip commun">concerne tous les métiers</span>' : ''}${pr.doute && pr.mot ? '<span class="chip commun">métier non précisé</span>' : ''}`;
   const more = g.nb_preuves - 1;
   return `<div class="proof">${one(g.preuves[0])}` +
     (more > 0 ? ` <details class="more"><summary>+ ${pl(more, 'autre')}</summary><ul>${g.preuves.slice(1).map(x => `<li>${one(x)}</li>`).join('')}${more > g.preuves.length - 1 ? '<li>…</li>' : ''}</ul></details>` : '') + `</div>`;
@@ -532,7 +532,7 @@ function renderPop() {
   const ill = DATA.pages_illisibles || [];
   $('#illis').classList.toggle('hidden', !ill.length);
   if (ill.length) $('#illis').textContent = fr(`${ill.length > 1 ? 'Les pages ' + ill.join(', ') + ' sont des images' : 'La page ' + ill[0] + ' est une image'} : l'outil n'a pas pu ${ill.length > 1 ? 'les' : 'la'} lire. Regarde dans le PDF s'il y a d'autres risques.`);
-  $('#pop-meta').textContent = `${pl(p.nb_lignes, 'ligne')} du DUERP` + (p.nb_lignes_communes ? ` + ${pl(p.nb_lignes_communes, 'commune')} à toutes les unités` : '');
+  $('#pop-meta').textContent = `${pl(p.nb_lignes, 'ligne')} du DUERP pour ce métier` + (p.nb_lignes_communes ? ` + ${pl(p.nb_lignes_communes, 'ligne')} pour tous les métiers` : '');
   $('#toggleAll').textContent = showAll ? 'Masquer les questions non signalées par le DUERP' : 'Afficher aussi les questions non signalées par le DUERP';
 
   let rows = '', lastProof = '';

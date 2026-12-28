@@ -156,6 +156,10 @@ def questions_par_population(lignes, propositions=None):
         pops["_"] = {"population": nom, "lignes": communes}
         ordre, communes = ["_"], []
 
+    # Arc électrique : si un métier a déjà ses propres lignes (la maintenance), le risque électrique général
+    # (« toute unité : contact avec une armoire ») n'est pas demandé à tous les autres métiers.
+    propre = {q: any(declenche(q, norm(l["texte"])) for k in ordre for l in pops[k]["lignes"]) for q in "RST"}
+
     out = []
     for k in ordre:
         p = pops[k]
@@ -165,6 +169,8 @@ def questions_par_population(lignes, propositions=None):
             preuves = []
             if q["id"] in _COMPILED:
                 for l, commune in toutes:  # lignes propres d'abord, puis lignes communes
+                    if commune and propre.get(q["id"]) and not l.get("doute"):
+                        continue
                     # l["texte"] ne contient pas le nom de l'unité (une unité « Extérieur » ne déclenche donc pas « en extérieur »)
                     mot = declenche(q["id"], norm(l["texte"]))
                     ia = q["id"] in l["ia"]

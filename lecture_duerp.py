@@ -69,7 +69,8 @@ class _Lecteur:
 
     def ajoute(self, texte, page, unite=None):
         texte = clean(re.sub(r"\(cid:\d+\)", " ", texte))
-        if len(norm(texte)) < 4:
+        n = norm(texte)
+        if len(n) < 4 or re.fullmatch(r"(( |^)(document unique|duerp?|d|des?|evaluation|risques?|professionnels?))+", n):   # titre répété en pied de page
             return
         u = unite or self.unite
         ligne = {"population": u or "Toutes les unités", "texte": texte, "page": page}
