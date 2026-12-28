@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS dossiers (
     modifie_le  TEXT NOT NULL,
     supprime    INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS reglages (
+    cle     TEXT PRIMARY KEY,
+    valeur  TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_dossiers_user ON dossiers(user_id, supprime, modifie_le);
 """
 
@@ -100,6 +104,20 @@ def init():
             if essai == 9:
                 raise
             time.sleep(0.5)
+
+
+# ───────────────────────── réglages ─────────────────────────
+
+def reglage(cle, defaut=""):
+    with connexion() as c:
+        r = c.execute("SELECT valeur FROM reglages WHERE cle = ?", (cle,)).fetchone()
+    return r[0] if r else defaut
+
+
+def regler(cle, valeur):
+    with connexion() as c:
+        c.execute("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur",
+                  (cle, valeur))
 
 
 # ───────────────────────── comptes ─────────────────────────

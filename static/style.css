@@ -560,3 +560,7 @@ textarea.metname { resize:none; overflow:hidden; display:block; line-height:1.2;
 }
 @media (max-width:640px) { .input, .metname, #pop-search { font-size:16px; } .metname { font-size:22px; } }   /* sinon l'iPhone zoome à la saisie */
 #client-err { margin:8px 0 0; }
+.averif { font-style:normal; font-weight:600; margin-left:8px; padding:2px 8px; border-radius:6px; background:#FFF1E8; color:#A83E00; }
+.illis { margin:0; padding:14px 18px; border-radius:12px; background:#FFF3E0; font-size:14px; }
+.main-content .reglage { display:flex; flex-direction:row; flex-wrap:wrap; gap:16px 24px; align-items:center; justify-content:space-between; }
+.reglage > div { flex:1 1 260px; } .reglage p { margin:6px 0 0; font-size:14px; max-width:80ch; }

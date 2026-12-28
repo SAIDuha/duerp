@@ -18,7 +18,7 @@ Les questions de détail (B, D, I à L, V à Y, AA) n'ont pas de règle :
 elles s'affichent quand la question principale reçoit la réponse « oui ».
 """
 
-VEHICULE = r"\b(vehicules?|voitures?|camions?|camionn?ettes?|pl|vl|poids lourds?|engins?|chariots? elevateurs?|routiers?|routes?|voirie|chaussee|trafic)\b"
+VEHICULE = r"\b(vehicules?|voitures?|camions?|camionn?ettes?|pl|vl|poids lourds?|engins?|chariots? (elevateurs?|automoteurs?|de manutention)|caristes?|transpalettes?|gerbeurs?|routiers?|routes?|voirie|chaussee|trafic)\b"
 
 DECLENCHEURS = {
     # ── HV : piéton exposé à des véhicules ──────────────────────────────
@@ -32,29 +32,37 @@ DECLENCHEURS = {
             (r"\b(visibilite|balisage|gilets?)\b", VEHICULE),
             (r"\b(risques? routiers?|voie publique|voirie|chaussee|bord de (la )?route|sur route|trafic|circulation routiere)\b",
              r"\b(collisions?|heurts?|pietons?|a pied)\b"),
+            (r"\b(accidents? de personnes?|a pied|(salaries?|personnes?|operateurs?) au sol)\b", VEHICULE),
+            # circulation de véhicules sur le site (mais pas la conduite ni le trajet domicile-travail)
+            (r"^(?!.*\b(trajets?|domicile|accidents? de la route|conduite|conducteurs?|au volant|missions?|deplacements? pro\w*)\b).*\b(circulation|manoeuvres?|stationnement|croisement|flux)\b",
+             VEHICULE),
+            r"\b(bords? de (la )?(route|voie|chaussee)|chantiers? routiers?|domaine routier)\b",
             r"\b(travaux|travail|intervention|interventions|chantiers?) (sur|en bord de|au bord de|le long de) (la |les |une )?(voies?|routes?|chaussee|voirie|autoroutes?|rails?)\b",
         ],
     },
     # ── PG : travail à genoux ───────────────────────────────────────────
-    "C": {"si": [r"\b(genoux?|agenouill\w*|accroupi\w*)\b"]},
+    "C": {"si": [r"\b(genoux?|agenouill\w*|accroupi\w*|(au )?ras du sol|positions? basses?|carrel(age|eurs?)|pos(e|eurs?) de sols?)\b"]},
     # ── FROID ───────────────────────────────────────────────────────────
     "E": {"si": [
         r"\b(congel\w*|surgel\w*)\b",
         (r"\b(froid|froide|froides|chambres?|temperatures?|entrepots?)\b", r"\bnegati\w*\b"),
+        (r"\b(chambres? froides?|entrepots? frigorifiques?)\b", r"\b(18|2\d|3\d) ?(c|degres?)\b"),   # « -20°C » : le signe moins disparaît
     ]},
     "F": {
         "si": [r"\b(chambres? froides?|froid|froids|frigorifique\w*|refrigere\w*|basses? temperatures?|ambiance froide|zones? froides?)\b"],
         "sauf": [r"\b(eau froide|a froid|refrigerateurs?|frigo)\b"],
     },
     "G": {
-        "si": [r"\b(intemperies?|pluies?|pluvieu\w*|neiges?|enneige\w*|verglas\w*|sols? geles?|grands? vents?|vents? forts?|tempetes?|orages?|meteo\w*|conditions? climatiques?|aleas? climatiques?|en exterieur|a l exterieur|travail exterieur|travaux exterieurs|hiver\w*)\b"],
+        "si": [r"\b(intemperies?|pluies?|pluvieu\w*|neiges?|enneige\w*|verglas\w*|sols? geles?|grands? vents?|vents? forts?|tempetes?|orages?|meteo\w*|conditions? climatiques?|aleas? climatiques?|en exterieur|a l exterieur|travail exterieur|travaux exterieurs|hiver\w*|plein air|dehors|par tous les temps|espaces verts)\b"],
         "sauf": [r"\bgel hydro\w*\b"],
     },
     # ── SOUDURE / MEULAGE ───────────────────────────────────────────────
-    "H": {"si": [r"\b(soudage|soudure|soudures|souder|soudeurs?|brasage|brasure|chalumeau|oxycoupage|decoupe plasma)\b"]},
-    "M": {"si": [r"\b(meulage|meuleuses?|meuler|disqueuses?|ebavur\w*|tronconnage)\b"]},
+    "H": {"si": [r"\b(soudage|soudure|soudures|souder|soudeurs?|brasage|brasure|chalumeau|oxycoupage|decoupe plasma|(travaux|travail) (par|a|avec) points? chauds?|postes? a souder|(tig|mig|mig mag))\b"]},
+    "M": {"si": [r"\b(meulage|meuleuses?|meuler|disqueuses?|ebavur\w*|tronconnage|tronconneuses? a (disque|metaux)|etincelles?|decoupe (de |du )?(metal|metaux|metallique)|tourets?)\b"]},
     # ── ÉLECTROSTATIQUE / ATEX ──────────────────────────────────────────
-    "N": {"si": [r"\b(atex|atmospheres? explosi\w*|zones? explosi\w*|poussieres? (combustibles?|explosi\w*|inflammables?)|gaz inflammables?|vapeurs? inflammables?)\b"]},
+    "N": {"si": [r"\b(atex|atmospheres? explosi\w*|zones? explosi\w*|poussieres? (combustibles?|explosi\w*|inflammables?)|gaz inflammables?|vapeurs? inflammables?)\b",
+        # « incendie, explosion » : mais pas l'éclatement d'un pneu ou d'un appareil sous pression
+        r"^(?!.*\b(pneus?|pneumatiques?|sous pression|air comprime|compresseurs?|bouteilles?)\b).*\b(explosions?|explosi(f|fs|ve|ves|ble|bles))\b"]},
     "O": {"si": [r"\b(electricite statique|electrostati\w*|charges? statiques?|decharges? statiques?)\b"]},
     "P": {"si": [r"\b(atex|zones? a risque d explosion)\b"]},
     "Q": {"si": [r"\b(esd|composants? electroniques?|cartes? electroniques?|salles? blanches?)\b"]},
@@ -62,16 +70,23 @@ DECLENCHEURS = {
     "R": "ARC", "S": "ARC", "T": "ARC",
     # ── CHALEUR / FLAMMES ───────────────────────────────────────────────
     "U": {
-        "si": [r"\b(flammes?|feu nu|chalumeau|points? chauds?|chaudieres?|chaufferies?|fonderies?|en fusion|coulees? de metal|rayonnement thermique|chaleur (radiante|rayonnante)|brulures? thermiques?|fours? industriels?)\b"],
+        "si": [r"\b(flammes?|feu nu|chalumeau|points? chauds?|chaudieres?|chaufferies?|fonderies?|en fusion|coulees? de metal|rayonnement thermique|chaleur (radiante|rayonnante)|brulures? thermiques?|fours? industriels?|proximite (de |d un |des )?fours?|metal liquide|metaux liquides)\b"],
         "sauf": [r"\b(cigarettes?|fumer|micro ondes?|bouilloires?|cafetieres?|canicules?|coup de chaleur|deshydratation)\b"],
     },
     # ── CHIMIQUE ────────────────────────────────────────────────────────
-    "Z": {"si": [r"\b(chimiques?|produits? dangereux|cmr|acides?|soude|soude caustique|solvants?|corrosi\w*|fds|fiches? de donnees de securite|produits? toxiques?|lessiviel\w*|detergents?|peroxyde|javel|hydrocarbures?|adblue|gasoil)\b"]},
+    "Z": {"si": [r"\b(chimiques?|produits? dangereux|cmr|acides?|soude|soude caustique|solvants?|corrosi\w*|fds|fiches? de donnees de securite|produits? toxiques?|lessiviel\w*|detergents?|peroxyde|javel|hydrocarbures?|adblue|gasoil|"
+                  r"produits? (d entretien|de nettoyage|menagers?|nettoyants?|inflammables?|irritants?|nocifs?|phyto\w*|de traitement|de desinfection)|"
+                  r"desinfectants?|peintures?|vernis|laques?|colles?|resines?|encres?|huiles? (de coupe|minerales?|moteurs?|hydrauliques?|usagees?)|"
+                  r"degraiss(ants?|age)|decap(ants?|age)|diluants?|phytosanitaires?|pesticides?|herbicides?|engrais|carburants?|essence|fioul|gazole|"
+                  r"ammoniaque|chlore|electrolyte|acide de batteries?)\b"]},
 }
 
 ARC = {
     "si": [
-        r"\b(arcs? electriques?|arc flash|courts? circuits?|sous tension|haute tension|habilitations? electriques?)\b",
+        r"\b(arcs? electriques?|arc flash|courts? circuits?|sous tension|haute tension|habilitations? electriques?|electriciens?|(travaux|operations?) d ordre electrique|pieces? nues?)\b",
+        # le risque électrique seul concerne tout le monde (prises, ordinateur) : il faut un travail sur l'installation
+        (r"\b(chocs? electriques?|electrocutions?|electrisations?|risques? electriques?|brulures? electriques?)\b",
+         r"\b(verifications?|interventions?|intervenir|travaux|maintenance|depannage|raccordements?|consignation|elements? electriques?|armoires? electriques?|coffrets?|tableaux? electriques?|tgbt)\b"),
         (r"\b(intervenir|intervention|interventions|travaux|travailler|operations?|maintenance|depannage|raccordement)\b",
          r"\b(tgbt|transformateurs?|armoires? electriques?|tableaux? electriques?|postes? electriques?|machines? electriques?|cellules? (ht|bt|hta)|installations? electriques? sous tension)\b"),
     ],

@@ -57,15 +57,16 @@ def _dans(bbox, plage, tol=4):
     return plage[0] - tol <= xc <= plage[1] + tol
 
 
-def lignes_depuis_tableaux(data: bytes):
+def lignes_depuis_tableaux(data: bytes, suivi=None):
     """Lit les tableaux du PDF (pdfplumber, sans IA, résultat identique partout).
     Les colonnes sont rattachées à l'en-tête par leur POSITION sur la page, ce qui supporte
     les pages suivantes sans en-tête ou avec un nombre de colonnes différent.
-    Renvoie [{population, texte, page}] ou [] si aucun tableau exploitable."""
+    Renvoie [{population, texte, page}] ou [] si aucun tableau exploitable.
+    suivi (facultatif) reçoit {(page, n° de tableau): nb de lignes lues}."""
     lignes, plage_u, plages_t, derniere_unite = [], None, None, ""
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for pno, page in enumerate(pdf.pages, start=1):
-            for tab in page.find_tables():
+            for n_tab, tab in enumerate(page.find_tables()):
                 derniere_unite = ""  # une cellule fusionnée ne déborde pas d'un tableau à l'autre
                 for i_row, (row, raw) in enumerate(zip(tab.rows, tab.extract())):
                     cells = [(bb, clean(t)) for bb, t in zip(row.cells, raw)]
@@ -90,6 +91,8 @@ def lignes_depuis_tableaux(data: bytes):
                         continue
                     derniere_unite = unite
                     lignes.append({"population": unite, "texte": texte, "page": pno})
+                    if suivi is not None:
+                        suivi[(pno, n_tab)] = suivi.get((pno, n_tab), 0) + 1
     return lignes
 
 
@@ -116,7 +119,8 @@ def declenche(qid: str, texte_norm: str):
     for alt in alts:
         found = [rx.search(texte_norm) for rx in alt]
         if all(found):
-            return " + ".join(m.group(0) for m in found)
+            # règles « ^(?!…) » : on n'affiche que le mot trouvé, pas toute la ligne
+            return " + ".join(m.group(m.lastindex) if m.re.pattern.startswith("^") and m.lastindex else m.group(0) for m in found)
     return None
 
 
@@ -129,9 +133,13 @@ UNITES_COMMUNES = re.compile(
 )
 
 
-def questions_par_population(lignes):
+def questions_par_population(lignes, propositions=None):
     """Regroupe les lignes par population (ordre du DUERP) et applique les règles.
-    Les lignes d'une unité « Toute unité » (et équivalents) sont ajoutées à chaque population."""
+    Les lignes d'une unité « Toute unité » (et équivalents) sont ajoutées à chaque population.
+    propositions = {n° de ligne: {questions}} trouvées par la relecture Gemini.
+    Une question est « a_verifier » si elle ne repose que sur Gemini ou sur une ligne sans métier connu."""
+    propositions = propositions or {}
+    lignes = [dict(l, ia=propositions.get(i, ())) for i, l in enumerate(lignes)]
     pops, ordre, communes = {}, [], []
     for l in lignes:
         k = norm(l["population"])
@@ -144,7 +152,8 @@ def questions_par_population(lignes):
         pops[k]["lignes"].append(l)
 
     if not ordre and communes:  # DUERP sans aucune autre unité : on garde la population commune
-        pops["_"] = {"population": communes[0]["population"], "lignes": communes}
+        nom = "Tous les métiers" if communes[0].get("doute") else communes[0]["population"]
+        pops["_"] = {"population": nom, "lignes": communes}
         ordre, communes = ["_"], []
 
     out = []
@@ -158,10 +167,13 @@ def questions_par_population(lignes):
                 for l, commune in toutes:  # lignes propres d'abord, puis lignes communes
                     # l["texte"] ne contient pas le nom de l'unité (une unité « Extérieur » ne déclenche donc pas « en extérieur »)
                     mot = declenche(q["id"], norm(l["texte"]))
-                    if mot:
+                    ia = q["id"] in l["ia"]
+                    if mot or ia:
                         preuves.append({"texte": l["texte"][:300], "page": l["page"], "mot": mot,
-                                        "commune": commune})
+                                        "commune": commune, "ia": ia, "doute": not mot or bool(l.get("doute"))})
+            preuves.sort(key=lambda x: x["doute"])   # les preuves sûres d'abord (ordre du DUERP conservé)
             questions.append({
+                "a_verifier": bool(preuves) and preuves[0]["doute"],
                 "id": q["id"],
                 "pertinente": bool(preuves),
                 "preuves": preuves[:3],

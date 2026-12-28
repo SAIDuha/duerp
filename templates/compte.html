@@ -125,6 +125,16 @@
     </tbody>
   </table>
 </div>
+<form class="card reglage" method="post" {% if not relecture %}data-confirm="Le texte des DUERP clients sera envoyé à Google. Activer la relecture ?"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="gemini">
+  <input type="hidden" name="actif" value="{{ 'non' if relecture else 'oui' }}">
+  <div>
+    <h3 class="card-title">Relecture des DUERP par Gemini : {{ 'activée' if relecture else 'désactivée' }}</h3>
+    <p class="muted">Gemini relit chaque ligne du DUERP et propose les questions que l'outil a pu rater, uniquement parmi celles de la liste. Elles s'affichent avec la mention « à vérifier ». Le texte du DUERP est envoyé à Google.{% if relecture and not cle_serveur %} <b>Aucune clé n'est enregistrée sur le serveur (GEMINI_API_KEY) : chaque commercial doit saisir la sienne.</b>{% endif %}</p>
+  </div>
+  <button class="btn {{ 'btn-ghost' if relecture else 'btn-accent' }}">{{ 'Désactiver' if relecture else 'Activer' }}</button>
+</form>
 <p class="muted" style="font-size:13px">Un compte désactivé ne peut plus se connecter ; ses dossiers restent visibles par les administrateurs.</p>
 {% endif %}
 {% endblock %}

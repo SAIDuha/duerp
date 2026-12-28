@@ -31,12 +31,12 @@ section 2 collections, section 4 EPI préconisés, annexe soudure. Les champs re
 
 ## Fonctionnement (cas avec DUERP)
 
-1. **Lecture du DUERP** : l'outil lit le tableau du PDF, sans IA (unité de travail + risque, ligne par ligne).
-   Si le DUERP n'est pas un tableau, Gemini le découpe en lignes. Chaque ligne doit être copiée
-   mot pour mot du PDF, sinon elle est rejetée.
-   Les lignes d'une unité « Toute unité » (ou équivalent : « tout le personnel », « tous services »…)
-   ne forment pas une population : elles sont ajoutées à chaque population, avec la mention
-   « commun à toutes les unités ».
+1. **Lecture du DUERP** (`lecture_duerp.py`), sans IA : tableaux avec une colonne d'unité (`moteur.py`), puis tout le reste
+   (unité en titre ou en bandeau, tableau sans bordures, texte simple). Une ligne sans métier connu s'applique à tous,
+   avec la mention « à vérifier ». Une page scannée est signalée au commercial.
+   **Relecture par Gemini** (facultative, coupée par défaut, réglage dans *Utilisateurs*) : Gemini propose des questions
+   en plus, uniquement parmi celles de la liste. En cas de panne, l'analyse par mots suffit.
+   Tests : `python tests/test_lecture_duerp.py`.
 2. **Questions** : une question n'est proposée que si une ligne du DUERP de cette population
    contient un mot-clé déclencheur (`declencheurs.py`). La ligne et le mot-clé sont affichés.
    Même DUERP = mêmes questions, sur tous les postes.
@@ -95,7 +95,7 @@ Variables d'environnement utiles (facultatives) :
 | `OUTIL_EPI_DB` | chemin de la base (par défaut `data/outil_epi.db`) |
 | `SECRET_KEY` | clé de session (sinon générée dans `data/secret.key`) |
 | `SESSION_COOKIE_SECURE=1` | à mettre quand l'outil est servi en HTTPS |
-| `GEMINI_API_KEY` | clé Gemini côté serveur (DUERP non tabulaires) |
+| `GEMINI_API_KEY` | clé Gemini côté serveur (relecture des DUERP) |
 
 Tests des règles : `python tests/test_regles.py`.
 
@@ -116,7 +116,7 @@ Tests des règles : `python tests/test_regles.py`.
    service web Python, `gunicorn`, région Francfort, **disque persistant de 1 Go monté sur
    `/var/data`** (la base SQLite y est enregistrée).
 3. Renseigner les variables demandées :
-   - `GEMINI_API_KEY` (lecture des DUERP qui ne sont pas des tableaux) ;
+   - `GEMINI_API_KEY` (relecture des DUERP, facultative) ;
    - facultatif : `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NOM` pour créer le premier admin
      automatiquement. Sinon : ouvrir `https://<votre-app>.onrender.com/saidargospro`.
    `SECRET_KEY` est générée par Render, `SESSION_COOKIE_SECURE=1` (HTTPS) est déjà réglé.
