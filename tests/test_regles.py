@@ -50,3 +50,38 @@ for _ in range(3000):
     if req and not c["propositions"] and not c["alertes"]: bad+=1; print('SANS ALERTE',g)
     if set(r['normes'] and [n['id'] for n in r['normes']])-set(NORME_VERS_FAMILLE): print('norme sans famille', [n['id'] for n in r['normes']])
 print('collections cohérentes' if not bad else f'{bad} problèmes')
+
+# Tableau de la norme (soudage), chimique, haute visibilité, froid : décisions du 29/12/2026
+def norm(g, annexe=(), chim=None):
+    r = analyser_population({"population": "X", "grille": g, "chim": chim}, list(annexe))
+    return [n["label"] for n in r["normes"]], " ".join(r["alertes"])
+TIG, ETABLI, CONFINE = "Soudure_C1_Soudage_TIG", "Soudure_C1_Machines_soudage_etabli", "Soudure_C2_Machines_espaces_confines"
+assert norm({"CL1": "+"}, [TIG, ETABLI])[0] == ["EN ISO 11611 classe 1"]
+assert norm({"CL1": "+"}, [TIG, CONFINE])[0] == ["EN ISO 11611 classe 2"]
+assert norm({"CL1": "+"}, ["Soudure_C2_Soudage_MAG", ETABLI])[0] == ["EN ISO 11611 classe 2"]
+assert norm({"HVN": "+"})[0] == ["EN ISO 20471"]
+assert norm({"CHIM": "+"})[0] == ["EN 13034 type 6 (chimique)"]
+assert norm({"CHIM": "+"}, chim={"Z": "non"})[0] == [] and "FDS" in norm({"CHIM": "+"}, chim={"Z": "non"})[1]
+assert norm({"CHIM": "+"}, chim={"AA": "oui"})[0] == []
+assert "chambre négative" in norm({"EN342": "+", "EN14058": "+"})[1]
+print("décisions du 29/12 : OK")
+
+# Questionnaire visibilité : chaque ligne du document de Karine
+from visibilite import TABLE
+V = {("61", "passif"): "CL3", ("60", "passif"): "CL2", ("30", "passif"): "CL1"}
+for (v, u), c in V.items():
+    assert all(TABLE[f"{v}|{u}|{p}|{a}"] == c for p in ("jour", "nuit", "mixte") for a in ("oui", "non"))
+for v in ("15", "30", "60"):
+    assert TABLE[f"{v}|actif|mixte|non"] == TABLE[f"{v}|actif|nuit|non"] == "AMJN"
+    assert TABLE[f"{v}|actif|jour|non"] == "FAIBLE" and TABLE[f"{v}|actif|jour|oui"] == "HSE"
+assert TABLE["15|passif|nuit|non"] == "AMN" and TABLE["15|passif|mixte|non"] == "AMJN" and TABLE["15|passif|jour|non"] == "HSE"
+assert TABLE["60|variable|jour|non"] == "CL2" and all(TABLE[f"61|actif|{p}|{a}"] == "CL3" for p in ("jour", "nuit", "mixte") for a in ("oui", "non")) and len(TABLE) == 72
+def visi(v, u, p, a, **k):
+    r = analyser_population({"population": "X", "grille": {k.pop("case", "HVN"): "+", "CHIM": "+"}, "visi": dict(vitesse=v, usager=u, periode=p, aggravant=a, **k)}, [])
+    return [n["label"] for n in r["normes"]], [x["collections"] for x in r["collections"]["propositions"]], " ".join(r["alertes"])
+assert visi("60", "passif", "jour", "non")[0][0] == "EN ISO 20471" and visi("60", "passif", "jour", "non")[1] == [["Delta HV multirisques"]]
+assert visi("30", "actif", "jour", "non")[0] == ["EN 13034 type 6 (chimique)"]
+assert visi("15", "passif", "jour", "non")[0][0] == "EN ISO 20471" and visi("15", "passif", "jour", "non", hse="CL1")[0][0] == "EN ISO 20471"
+assert "17353" in visi("30", "actif", "nuit", "non")[0][0] and "Domaine routier" in visi("30", "actif", "nuit", "non", case="HVO")[2]
+assert "sur la tenue complète" in " ".join(analyser_population({"population":"X","grille":{"HVN":"+"},"visi":dict(vitesse="30",usager="passif",periode="jour",aggravant="non")},[])["collections"]["alertes"])
+print("questionnaire visibilité : OK")

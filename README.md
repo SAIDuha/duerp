@@ -37,6 +37,10 @@ section 2 collections, section 4 EPI préconisés, annexe soudure. Les champs re
    **Relecture par Gemini** (facultative, coupée par défaut, réglage dans *Utilisateurs*) : Gemini propose des questions
    en plus, uniquement parmi celles de la liste. En cas de panne, l'analyse par mots suffit.
    Tests : `python tests/test_lecture_duerp.py`.
+   **Fiches** (décisions du 29/12/2026) : chaque fonction a un bouton « Valider la fiche » (date, nom, fiche figée, « Modifier » pour la rouvrir).
+   Si la fonction soude, il faut au moins une case dans chaque colonne du tableau ISO 11611 ; une seule case de classe 2 impose la classe 2.
+   **Visibilité** (`visibilite.py`) : questionnaire de Karine (EN 17353, tableau A.1), obligatoire quand la visibilité est retenue.
+   Il donne la classe ISO 20471, l'EN 17353 ou aucune norme ; les cas non tranchés demandent la décision du HSE du client.
 2. **Questions** : une question n'est proposée que si une ligne du DUERP de cette population
    contient un mot-clé déclencheur (`declencheurs.py`). La ligne et le mot-clé sont affichés.
    Même DUERP = mêmes questions, sur tous les postes.

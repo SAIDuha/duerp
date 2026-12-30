@@ -34,8 +34,9 @@ import db
 from lecture_etude import EtudeIllisible, est_une_etude, lire_etude
 from lecture_duerp import lire_duerp
 from moteur import questions_par_population
+from visibilite import CHOIX_HSE, CRITERES, RESULTATS, TABLE
 from formulaire import (ANNEXE_CLES, ANNEXE_SOUDURE, CLES, COLONNES, analyser_population,
-                        annexe_depuis_reponses, generer_pdf, reponses_vers_grille)
+                        annexe_depuis_reponses, classer_soudure, generer_pdf, reponses_vers_grille)
 from questions import QUESTIONS
 from temps import aujourdhui, jour
 from werkzeug.exceptions import HTTPException
@@ -397,11 +398,13 @@ JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
 def _populations_du_dossier(etat):
     """État enregistré -> données pour _dossier() (normes + collections de chaque métier)."""
     if etat.get("mode") == "grille":
-        pops = [{"population": r.get("population"), "grille": r.get("grille"), "preponderant": r.get("preponderant")}
+        pops = [{k: r[k] for k in ("population", "grille", "preponderant", "annexe", "chim", "visi") if k in r}
                 for r in (etat.get("rows") or []) if isinstance(r, dict)]
         return {"mode": "grille", "annexe": etat.get("annexe") or [], "populations": pops}
     data, ans = etat.get("data") or {}, etat.get("ans") or []
-    pops = [{"population": p.get("population"), "reponses": ans[i] if i < len(ans) else {}}
+    fiches = etat.get("fiches") or []
+    pops = [{"population": p.get("population"), "reponses": ans[i] if i < len(ans) else {},
+             **({"annexe": fiches[i].get("annexe"), "visi": fiches[i].get("visi")} if i < len(fiches) and isinstance(fiches[i], dict) else {})}
             for i, p in enumerate(data.get("populations") or []) if isinstance(p, dict)]
     return {"mode": "duerp", "populations": pops}
 
@@ -563,6 +566,9 @@ def dossiers_supprimer(did):
 def dossiers_dupliquer(did):
     d = _dossier_autorise(did)
     etat = d["etat"]
+    for f in (etat.get("rows") or []) + (etat.get("fiches") or []):
+        if isinstance(f, dict):
+            f.pop("valide", None)   # chaque fiche de la copie est à revalider
     etat["copie"] = True   # « (copie) » n'apparaît que dans la liste, pas sur le PDF
     nid = db.creer_dossier(g.user["id"], etat)       # la copie appartient à celui qui duplique
     return jsonify(id=nid), 201
@@ -573,6 +579,7 @@ def dossiers_dupliquer(did):
 @app.route("/")
 def index():
     return render_template("index.html", questions=QUESTIONS, colonnes=COLONNES, annexe=ANNEXE_SOUDURE, user=g.user,
+                           visi={"criteres": CRITERES, "table": TABLE, "resultats": {k: v[:2] for k, v in RESULTATS.items()}, "hse": CHOIX_HSE},
                            demander_cle=relecture_active() and not os.environ.get("GEMINI_API_KEY"))
 
 
@@ -639,34 +646,44 @@ def _dossier(data):
     if not isinstance(data, dict):
         abort(400)
     mode = data.get("mode", "duerp")
-    if mode == "grille":
-        annexe = [a for a in (data.get("annexe") or []) if isinstance(a, str) and a in ANNEXE_CLES]
-    else:
-        annexe = annexe_depuis_reponses([p.get("reponses", {}) for p in data.get("populations", [])
-                                         if isinstance(p, dict) and isinstance(p.get("reponses"), dict)])
+    def cases(liste):
+        return [a for a in (liste if isinstance(liste, list) else []) if isinstance(a, str) and a in ANNEXE_CLES]
+
+    commune = cases(data.get("annexe"))   # anciens dossiers : une seule annexe pour tous les soudeurs
     out = []
     pops = data.get("populations") if isinstance(data.get("populations"), list) else []
-    if mode == "grille" and not any(isinstance(p, dict) and isinstance(p.get("grille"), dict)
-                                    and (p["grille"].get("CL1") or p["grille"].get("CL2")) for p in pops):
-        annexe = []   # plus aucun métier ne soude : l'annexe soudure cochée avant ne doit pas rester sur le PDF
     for p in pops[:200]:
         if not isinstance(p, dict):
             continue
+        visi = p.get("visi") if isinstance(p.get("visi"), dict) else {}
+        nc = isinstance(p.get("annexe"), list) and "NC" in p["annexe"]   # « non concerné » par le soudage
+        annexe = cases(p["annexe"]) if p.get("annexe") else commune
         if mode == "grille":
             g = p.get("grille") if isinstance(p.get("grille"), dict) else {}
             g = {k: v for k, v in g.items() if k in CLES and v in ("+", "+++")}   # valeurs autorisées seulement
+            if not (g.get("CL1") or g.get("CL2")):
+                annexe = []   # ne soude pas : l'annexe cochée avant ne doit pas rester sur le PDF
+            chim = p.get("chim") if isinstance(p.get("chim"), dict) else {}
             prep = p.get("preponderant") if isinstance(p.get("preponderant"), str) and p["preponderant"] in g else None
             p = {"population": str(p.get("population") or "").strip()[:80] or "Fonction sans nom",
-                 "grille": g, "preponderant": prep}
+                 "grille": classer_soudure(g, annexe), "chim": chim, "visi": visi,
+                 "preponderant": "CL2" if prep == "CL1" and "CL2" in classer_soudure(g, annexe) else prep}
         else:
             rep = p.get("reponses") if isinstance(p.get("reponses"), dict) else {}
-            p = {"population": str(p.get("population") or "")[:80],
+            p = {"population": str(p.get("population") or "")[:80], "visi": visi,
                  "reponses": {k: v for k, v in rep.items() if v in ("oui", "non", "inconnu")}}
+            annexe = (annexe or annexe_depuis_reponses([p["reponses"]])) if p["reponses"].get("H") == "oui" else []
         res = analyser_population(p, annexe)
         res["grille"] = p["grille"] if mode == "grille" else reponses_vers_grille(res["reponses"])
         res["preponderant"] = p.get("preponderant") if mode == "grille" else None
+        res["annexe"] = sorted(annexe)
+        thermique = any(n["id"].startswith("ISO11612") for n in res["normes"])
+        soude = res["reponses"].get("H") == "oui"
+        res["soudage_nc"] = nc and thermique and not soude
+        if thermique and not soude and not nc:
+            res["alertes"].append("Risque thermique : indiquer dans le tableau de soudage si la personne soude, ou « Non concerné ».")
         out.append(res)
-    return mode, annexe, out
+    return mode, sorted({a for p in out for a in p["annexe"]}), out
 
 
 @app.route("/api/normes", methods=["POST"])

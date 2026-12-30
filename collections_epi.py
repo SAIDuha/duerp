@@ -9,7 +9,7 @@ Familles (mêmes codes que questions.FAMILLES, sauf le froid regroupé) :
   CI   = EN 13034-6 (liquides chimiques)
   EL   = EN 1149-5 (électricité statique)
   ARC  = IEC 61482-2 (arc électrique)
-  HV   = ISO 20471 (haute visibilité)
+  HV   = ISO 20471 (haute visibilité) : la classe obtenue dépend du haut et du bas portés ensemble (Karine, 29/12/2026)
   FROID = EN 342 / EN 14058 (le tableau ne distingue pas les deux)
   FR3  = EN 343 (intempéries)
   PG   = EN 14404 (protection genoux)
@@ -57,6 +57,6 @@ for _n in ("ISO11612A1B1C1D0E0F0", "ISO11612A1B1C1D0E1F1", "ISO11612A1B1C1D0E2F0
 
 # niveaux que le tableau des collections ne précise pas
 NIVEAUX_A_VERIFIER = {
-    "HV": "la classe ISO 20471", "CH": "les indices ISO 11612 (A, B, C, D, E, F)",
+    "CH": "les indices ISO 11612 (A, B, C, D, E, F)",
     "PG": "le niveau EN 14404", "FROID": "EN 342 ou EN 14058",
 }

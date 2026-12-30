@@ -14,6 +14,7 @@ from collections_epi import (COLLECTIONS, NIVEAUX_A_VERIFIER, NOMS_FAMILLES,
                              NORME_VERS_FAMILLE)
 from questions import QUESTIONS, compute_norms
 from temps import aujourdhui
+from visibilite import RESULTATS, decider, resume
 
 MODELE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modeles", "Etude_besoins_client_EPI.pdf")
 NB_LIGNES_PDF = 16      # lignes « Fonction » de la page 2
@@ -69,6 +70,14 @@ ANNEXE_SOUDURE = [
     ("Soudure_C2_Machines_soudage_hauteur", "En hauteur, au-dessus de la tête ou en positions inconfortables", 2, "machine"),
 ]
 ANNEXE_CLES = {a[0] for a in ANNEXE_SOUDURE}
+ANNEXE_C2 = {a[0] for a in ANNEXE_SOUDURE if a[2] == 2}
+
+
+def classer_soudure(grille: dict, annexe: list) -> dict:
+    """Tableau de la norme : une seule case de la classe 2 cochée impose la classe 2."""
+    if _on(grille.get("CL1")) and any(a in ANNEXE_C2 for a in annexe):
+        grille = {("CL2" if k == "CL1" else k): v for k, v in grille.items()}
+    return grille
 
 
 def _on(v) -> bool:
@@ -77,7 +86,7 @@ def _on(v) -> bool:
 
 # ───────────────────────── grille -> réponses A..AA ─────────────────────────
 
-def grille_vers_reponses(grille: dict, annexe: list):
+def grille_vers_reponses(grille: dict, annexe: list, chim: dict = None):
     """Une ligne de la grille -> réponses du questionnaire (oui / non).
     Renvoie (reponses, notes) ; notes = explications affichées dans « pourquoi » / alertes."""
     g = {k: (grille or {}).get(k, "") for k in CLES}
@@ -128,9 +137,17 @@ def grille_vers_reponses(grille: dict, annexe: list):
         oui("R")
     if _on(g["STAT"]):
         oui("O")
-    # Chimique
+    # Chimique : mêmes questions que dans le cas avec DUERP (Z = petites projections, AA = produits hors liste)
+    chim = chim or {}
     if _on(g["CHIM"]):
-        oui("Z")
+        if chim.get("Z") == "non":
+            notes.append("Risque chimique coché, mais pas seulement de petites projections : l'EN 13034 type 6 n'est pas "
+                         "retenue. Envoyer les FDS des produits à Patricia, Karine et Nicolas.")
+        else:
+            oui("Z")
+            if chim.get("AA") == "oui":
+                oui("AA")
+                notes.append("Envoyer les FDS des produits à Patricia, Karine et Nicolas.")
     # Visibilité
     if _on(g["HVO"]) or _on(g["HVN"]):
         oui("A")
@@ -275,17 +292,48 @@ def _ajuster_grille(res, g, annexe):
         cles = next((v for pre, v in _SOURCES.items() if n["id"].startswith(pre)), ())
         cases = [f"{LIBELLE[k]} {g[k]}" for k in cles if _on(g.get(k))]
         pourquoi = ["Grille : " + ", ".join(cases)] if cases else []
-        if n["id"].startswith("ISO11611") and any(a in annexe for a in ("Soudure_C2_Machines_espaces_confines",
-                                                                          "Soudure_C2_Machines_soudage_hauteur")):
-            pourquoi.append("Annexe soudure : espaces confinés ou soudage en hauteur")
+        if n["id"].startswith("ISO11611") and any(a in ANNEXE_C2 for a in annexe):
+            pourquoi.append("Annexe soudure : " + ", ".join(a[1] for a in ANNEXE_SOUDURE if a[0] in annexe and a[2] == 2))
         n["pourquoi"] = pourquoi or n["pourquoi"]
+
+
+def _visibilite(res, q, route, notes):
+    """Remplace la classe de l'Excel par le résultat du questionnaire visibilité (tableau A.1 de l'EN 17353)."""
+    i = next((k for k, n in enumerate(res["normes"]) if n["id"].startswith("ISO20471")), None)
+    if i is None:
+        return
+    n = res["normes"][i]
+    code, hse = decider(q)
+    if code is None:
+        n.update(label="EN ISO 20471", niveau="classe à définir", aussi=[])
+        notes.append("Visibilité : le tableau de la norme ne tranche pas ce cas, une décision du HSE du client est nécessaire."
+                     if hse else "Visibilité : remplir le questionnaire pour connaître la norme et la classe.")
+        return
+    titre, _, norme = RESULTATS[code]
+    pourquoi = [f"Questionnaire visibilité : {resume(q)}" + (" ; décidé par le HSE du client" if hse else "")]
+    if code.startswith("CL"):   # « ne précise pas la classe, juste 20471 » (Karine, 29/12/2026) : la classe reste un repère à l'écran
+        titre, norme = "Risque élevé : EN ISO 20471", (norme[0], "EN ISO 20471")
+    res["visibilite"] = {"titre": titre, "pourquoi": pourquoi[0]}
+    if route and not code.startswith("CL"):
+        notes.append(f"Domaine routier coché, alors que le questionnaire donne « {titre} » : à confirmer avec Karine.")
+    if norme is None:
+        del res["normes"][i]
+        notes.append(titre + ".")
+        return
+    n.update(id=norme[0], label=norme[1], aussi=[], pourquoi=pourquoi,
+             famille="Haute visibilité" if code.startswith("CL") else "Visibilité améliorée")
+    if code.startswith("CL"):
+        n["niveau"] = "classe selon la tenue complète"
+    if norme[0] == "EN17353":
+        notes.append("EN 17353 : pas de collection, mais une liste d'articles homologués en cours de référencement (des bandes suffisent parfois). Voir avec Karine.")
 
 
 def analyser_population(p: dict, annexe: list):
     """p = {population, reponses?} (avec DUERP) ou {population, grille, preponderant?} (sans DUERP)."""
     notes = []
     if "grille" in p:
-        reponses, notes = grille_vers_reponses(p.get("grille") or {}, annexe)
+        p = {**p, "grille": classer_soudure(p.get("grille") or {}, annexe)}
+        reponses, notes = grille_vers_reponses(p["grille"], annexe, p.get("chim"))
     else:
         reponses = p.get("reponses", {})
     res = compute_norms(reponses)
@@ -294,11 +342,22 @@ def analyser_population(p: dict, annexe: list):
         # en mode grille, chaque case vide est un vrai « non » : pas d'alerte « sans réponse »
         res["alertes"] = [a for a in res["alertes"] if not a.startswith("Questions sans réponse")]
         g = p.get("grille") or {}
-        a_c2 = any(k.startswith("Soudure_C2_") and "Machines" not in k for k in annexe)
-        if a_c2 and _on(g.get("CL1")) and not _on(g.get("CL2")):
-            res["alertes"].append("Annexe soudure : des techniques de classe 2 sont cochées, alors que cette fonction est en CL1.")
+        if _on(g.get("CL2")) and annexe and not any(a in ANNEXE_C2 for a in annexe):
+            res["alertes"].append("Soudage classe 2 demandé, alors que le tableau de la norme ne donne que la classe 1 : à confirmer.")
+    ids = {n["id"] for n in res["normes"]}
+    if {"EN342", "EN14058"} <= ids:
+        notes.append("Froid modéré et grand froid retenus ensemble : demander si le porteur travaille vraiment en chambre négative.")
+    _visibilite(res, p.get("visi"), reponses.get("B") == "oui", notes)
     res["alertes"] = notes + res["alertes"]
     col = choisir_collections(res["normes"])
+    col["note"] = ""   # remplace « rien de plus que l'exigé » quand ce n'est pas vrai
+    if col["propositions"] and any(n["id"].startswith("ISO20471") for n in res["normes"]):
+        col["alertes"].append("Haute visibilité : la classe dépend du haut, du bas et du besoin. À vérifier sur la tenue complète.")
+    if any(n["id"] == "EN17353" for n in res["normes"]):
+        col["note"] = "articles EN 17353 choisis à part"
+        for x in col["propositions"]:
+            x["collections"] = x["collections"] + ["articles EN 17353"]
+            x["gammes"] = x["gammes"] + ["en cours de référencement"]
     return {"population": p.get("population", ""), **res, "collections": col, "reponses": reponses}
 
 
@@ -480,9 +539,15 @@ def _annexe_detail(doc, pops, textes):
     for p in pops:
         props = p["collections"]["propositions"]
         col = " ou ".join(" + ".join(x["collections"]) for x in props) if props \
-            else ("à définir (aucune collection ne couvre tout)" if p["normes"] else "pas d'EPI requis")
+            else _sans_collection(p)
         rangee([p["population"], col, ", ".join(_court(n["label"]) for n in p["normes"])])
     tw.write_text(page)
+
+
+def _sans_collection(p):
+    if p["normes"] and all(n["id"] == "EN17353" for n in p["normes"]):
+        return "articles EN 17353 (en cours de référencement)"
+    return "à définir (aucune collection ne couvre tout)" if p["normes"] else "pas d'EPI requis"
 
 
 def _collections_section2(page, pops):
@@ -494,7 +559,7 @@ def _collections_section2(page, pops):
         if props:
             alt = " ou ".join(" + ".join(x["collections"]) for x in props)
         else:
-            alt = "à définir (aucune collection ne couvre tout)" if p["normes"] else "pas d'EPI requis"
+            alt = _sans_collection(p)
         detail.append(f"{p['population']} : {alt}")
         groupes.setdefault(alt, []).append(p["population"])
     if len(detail) <= 3 and all(_largeur(t, 7) < 550 for t in detail):   # une ligne par métier
@@ -563,7 +628,7 @@ def generer_pdf(dossier: dict) -> bytes:
         if not p["normes"]:
             continue
         props = p["collections"]["propositions"]
-        col = " + ".join(props[0]["collections"]) if props else "collection à définir"
+        col = " + ".join(props[0]["collections"]) if props else _sans_collection(p).split(" (")[0].replace("à définir", "collection à définir")
         normes = ", ".join(_court(n["label"]) for n in p["normes"])
         groupes.setdefault((col, normes), []).append(p["population"])
     lignes_epi = []
@@ -582,9 +647,38 @@ def generer_pdf(dossier: dict) -> bytes:
         _set_text(p3, f"EPI_L{i + 1:02d}_Designation", t, maxi=8)
 
     # page 4 : annexe soudure
-    annexe = set(dossier.get("annexe") or [])
-    for nom, *_ in ANNEXE_SOUDURE:
-        _set_check(p4, nom, nom in annexe)
+    soudeurs = {}   # fonctions qui ont coché les mêmes cases = une seule page
+    for p in pops:
+        if p.get("annexe"):
+            soudeurs.setdefault(tuple(p["annexe"]), []).append(p["population"])
+
+    def annexe_soudure(page, cases, noms):
+        for nom, *_ in ANNEXE_SOUDURE:
+            _set_check(page, nom, nom in cases)
+        if len(soudeurs) > 1:
+            tw = pymupdf.TextWriter(page.rect, color=(0.078, 0.106, 0.302))
+            for k, ligne in enumerate(_lignes("Fonction : " + ", ".join(noms), 560, 9)[:2]):
+                tw.append((15, 137 + 11 * k), ligne, font=HELV, fontsize=9)
+            tw.write_text(page)
+
+    groupes_s = list(soudeurs.items())
+    annexe_soudure(p4, *(groupes_s[0] if groupes_s else ((), [])))
+    nc = [p["population"] for p in pops if p.get("soudage_nc")]
+    if nc:   # engagement du client : risque thermique sans soudage
+        lignes = _lignes("[X] Non concerné par le soudage (risque thermique seulement) : " + ", ".join(nc), 545, 9)
+        if len(lignes) > 4:
+            textes.append(("Non concerné par le soudage (risque thermique seulement)", ", ".join(nc)))
+            lignes = [f"[X] Non concerné par le soudage : {len(nc)} fonctions, voir l'annexe en fin de document."]
+        tw = pymupdf.TextWriter(p4.rect, color=(0.078, 0.106, 0.302))
+        for k, ligne in enumerate(lignes):
+            tw.append((15, 772 + 12 * k), ligne, font=HELV, fontsize=9)
+        tw.write_text(p4)
+    for cases, noms in groupes_s[1:]:   # soudeurs aux conditions différentes : une page chacun, à la suite
+        extra = pymupdf.open(MODELE)
+        annexe_soudure(extra[3], cases, noms)
+        extra.select([3])
+        extra.bake()
+        doc.insert_pdf(extra)
 
     # plus de 16 fonctions : pages « grille » supplémentaires, insérées après la page 2
     if len(pops) > NB_LIGNES_PDF:
@@ -597,6 +691,9 @@ def generer_pdf(dossier: dict) -> bytes:
             doc.insert_pdf(extra, start_at=pos)
             pos += 1
 
+    for p in pops:   # la justification de la visibilité n'a pas de place dans le formulaire : elle est gardée en annexe
+        if p.get("visibilite"):
+            textes.append((f"Visibilité, {p['population']}", f"{p['visibilite']['titre']}. {p['visibilite']['pourquoi']}."))
     if besoin_annexe or textes:
         _annexe_detail(doc, pops, textes)
 
